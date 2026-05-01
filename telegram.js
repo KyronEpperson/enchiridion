@@ -141,7 +141,7 @@ export async function sendHTML(html) {
   return postTelegram("sendMessage", { text: html.slice(0, 4096), parse_mode: "HTML" });
 }
 
-async function editMessage(text, messageId) {
+export async function editMessage(text, messageId) {
   if (!TOKEN || !chatId || !messageId) return null;
   return postTelegram("editMessageText", {
     message_id: messageId,
@@ -402,32 +402,106 @@ export function stopPolling() {
 export async function notifyDeploy({ pair, amountSol, position, tx, priceRange, rangeCoverage, binStep, baseFee }) {
   if (hasActiveLiveMessage()) return;
   const priceStr = priceRange
-    ? `Price range: ${priceRange.min < 0.0001 ? priceRange.min.toExponential(3) : priceRange.min.toFixed(6)} – ${priceRange.max < 0.0001 ? priceRange.max.toExponential(3) : priceRange.max.toFixed(6)}\n`
+    ? `📐 Range: ${priceRange.min < 0.0001 ? priceRange.min.toExponential(3) : priceRange.min.toFixed(6)} – ${priceRange.max < 0.0001 ? priceRange.max.toExponential(3) : priceRange.max.toFixed(6)}\n`
     : "";
   const coverageStr = rangeCoverage
-    ? `Range cover: ${fmtPct(rangeCoverage.downside_pct)} downside | ${fmtPct(rangeCoverage.upside_pct)} upside | ${fmtPct(rangeCoverage.width_pct)} total\n`
+    ? `📊 Coverage: ${fmtPct(rangeCoverage.downside_pct)} down | ${fmtPct(rangeCoverage.upside_pct)} up | ${fmtPct(rangeCoverage.width_pct)} total\n`
     : "";
   const poolStr = (binStep || baseFee)
-    ? `Bin step: ${binStep ?? "?"}  |  Base fee: ${baseFee != null ? baseFee + "%" : "?"}\n`
+    ? `⚙️ Bin step: ${binStep ?? "?"}  |  Base fee: ${baseFee != null ? baseFee + "%" : "?"}\n`
     : "";
+  const amountUsd = amountSol ? `~$${(amountSol * 83).toFixed(0)}` : "";
   await sendHTML(
-    `✅ <b>Deployed</b> ${pair}\n` +
-    `Amount: ${amountSol} SOL\n` +
+    `✅ <b>Deployed — ${pair}</b>\n` +
+    `────────────────\n` +
+    `💰 Amount: ${amountSol} SOL ${amountUsd}\n` +
     priceStr +
     coverageStr +
     poolStr +
-    `Position: <code>${position?.slice(0, 8)}...</code>\n` +
-    `Tx: <code>${tx?.slice(0, 16)}...</code>`
+    `🔑 Position: <code>${position?.slice(0, 8)}...</code>\n` +
+    `🔗 Tx: <code>${tx?.slice(0, 16)}...</code>`
   );
 }
 
-export async function notifyClose({ pair, pnlUsd, pnlPct }) {
+export async function notifyClose({ pair, pnlUsd, pnlPct, feesUsd, minutesHeld, closeReason, dailyPnlUsd, dailyFeesUsd, dailyCloses }) {
   if (hasActiveLiveMessage()) return;
   const sign = pnlUsd >= 0 ? "+" : "";
+  const emoji = pnlUsd >= 0 ? "🟢" : "🔴";
+  const hours = minutesHeld ? Math.floor(minutesHeld / 60) : 0;
+  const mins = minutesHeld ? minutesHeld % 60 : 0;
+  const heldStr = minutesHeld ? (hours > 0 ? `${hours}h ${mins}m` : `${mins}m`) : "—";
+  const dailySign = (dailyPnlUsd ?? 0) >= 0 ? "+" : "";
+  const dailyLine = dailyCloses != null
+    ? `\n📅 Today (${dailyCloses} trades): ${dailySign}$${(dailyPnlUsd ?? 0).toFixed(2)} PnL | $${(dailyFeesUsd ?? 0).toFixed(2)} fees`
+    : "";
+  const priceMove = (pnlUsd ?? 0) - (feesUsd ?? 0);
+  const priceMoveSign = priceMove >= 0 ? "+" : "";
   await sendHTML(
-    `🔒 <b>Closed</b> ${pair}\n` +
-    `PnL: ${sign}$${(pnlUsd ?? 0).toFixed(2)} (${sign}${(pnlPct ?? 0).toFixed(2)}%)`
+    `🔒 <b>Closed — ${pair}</b>\n` +
+    `────────────────\n` +
+    `${emoji} PnL: ${sign}$${(pnlUsd ?? 0).toFixed(2)} (${sign}${(pnlPct ?? 0).toFixed(2)}%)\n` +
+    `💎 Fees: $${(feesUsd ?? 0).toFixed(2)} | Price: ${priceMoveSign}$${priceMove.toFixed(2)}\n` +
+    `⏱ Time held: ${heldStr}\n` +
+    `📋 Reason: ${closeReason ?? "agent decision"}` +
+    dailyLine
   );
+}
+
+export async function notifyPositionUpdate(positions, balances, todayPnl) {
+  if (!positions?.length) return;
+  const lines = [
+    `📊 <b>Position Update</b>`,
+    `────────────────`,
+  ];
+  let totalValue = 0;
+  let totalFees = 0;
+  let totalPnlUsd = 0;
+  for (const p of positions) {
+    const sign = (p.pnl_usd ?? 0) >= 0 ? "+" : "";
+    const status = p.in_range ? "🟢 In range" : `🔴 OOR ${p.minutes_out_of_range ?? 0}m`;
+    const yield24 = p.fee_per_tvl_24h != null ? ` | Yield: ${p.fee_per_tvl_24h.toFixed(1)}%` : "";
+    const ca = p.base_mint ? `\n  <code>${p.base_mint}</code>` : "";
+    lines.push(
+      `\n<b>${p.pair}</b> ${status}\n` +
+      `  Val: $${(p.total_value_usd ?? 0).toFixed(2)} | PnL: ${sign}$${(p.pnl_usd ?? 0).toFixed(2)} (${sign}${(p.pnl_pct ?? 0).toFixed(2)}%)${yield24}` +
+      `\n  Unclaimed fees: $${(p.unclaimed_fees_usd ?? 0).toFixed(2)}` +
+      ca
+    );
+    totalValue += p.total_value_usd ?? 0;
+    totalFees += p.unclaimed_fees_usd ?? 0;
+    totalPnlUsd += p.pnl_usd ?? 0;
+  }
+  const STARTING_SOL = 5.18;
+  const totalPnlSign = totalPnlUsd >= 0 ? "+" : "";
+  const walletSol = balances?.sol ?? null;
+  const walletSolUsd = balances?.sol_usd ?? null;
+  const walletTotalUsd = balances?.total_usd ?? null;
+  const solPrice = balances?.sol_price ?? null;
+  const realizedSign = (todayPnl?.pnl_usd ?? 0) >= 0 ? "+" : "";
+
+  let accountPnlLine = "";
+  if (solPrice && walletTotalUsd != null) {
+    const startingUsd = STARTING_SOL * solPrice;
+    const currentTotalUsd = walletTotalUsd + totalValue;
+    const accountPnlUsd = currentTotalUsd - startingUsd;
+    const accountPnlPct = (accountPnlUsd / startingUsd) * 100;
+    const accountSign = accountPnlUsd >= 0 ? "+" : "";
+    accountPnlLine = `📈 Account PnL: ${accountSign}$${accountPnlUsd.toFixed(2)} (${accountSign}${accountPnlPct.toFixed(2)}%) | Total: $${currentTotalUsd.toFixed(2)}`;
+  }
+
+  lines.push(
+    `\n────────────────`,
+    `💼 ${positions.length} positions | $${totalValue.toFixed(2)} total | Open PnL: ${totalPnlSign}$${totalPnlUsd.toFixed(2)}`,
+    `💎 Unclaimed fees: $${totalFees.toFixed(2)}`,
+    todayPnl?.closes > 0
+      ? `💰 Realized today (${todayPnl.closes} trades): ${realizedSign}$${(todayPnl.pnl_usd ?? 0).toFixed(2)}`
+      : `💰 Realized today: $0.00`,
+    walletSol != null
+      ? `🏦 Wallet: ${walletSol.toFixed(3)} SOL${walletSolUsd != null ? ` ($${walletSolUsd.toFixed(2)})` : ""}${walletTotalUsd != null ? ` | Total: $${walletTotalUsd.toFixed(2)}` : ""}`
+      : "",
+    accountPnlLine
+  );
+  await sendHTML(lines.filter(Boolean).join("\n"));
 }
 
 export async function notifySwap({ inputSymbol, outputSymbol, amountIn, amountOut, tx }) {

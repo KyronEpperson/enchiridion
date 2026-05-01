@@ -189,6 +189,24 @@ export function recordClose(position_address, reason) {
   log("state", `Position ${position_address} marked closed: ${reason}`);
 }
 
+export function recordClosePnl(pnl_usd, fees_usd) {
+  const state = load();
+  const today = new Date().toISOString().slice(0, 10);
+  if (!state.dailyPnl) state.dailyPnl = {};
+  if (!state.dailyPnl[today]) state.dailyPnl[today] = { pnl_usd: 0, fees_usd: 0, closes: 0 };
+  state.dailyPnl[today].pnl_usd += pnl_usd ?? 0;
+  state.dailyPnl[today].fees_usd += fees_usd ?? 0;
+  state.dailyPnl[today].closes += 1;
+  save(state);
+  return state.dailyPnl[today];
+}
+
+export function getTodayPnl() {
+  const state = load();
+  const today = new Date().toISOString().slice(0, 10);
+  return state.dailyPnl?.[today] ?? { pnl_usd: 0, fees_usd: 0, closes: 0 };
+}
+
 /**
  * Set a persistent instruction for a position (e.g. "hold until 5% profit").
  * Overwrites any previous instruction. Pass null to clear.

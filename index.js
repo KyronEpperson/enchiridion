@@ -19,11 +19,12 @@ import {
   editMessageWithButtons,
   answerCallbackQuery,
   notifyOutOfRange,
+  notifyPositionUpdate,
   isEnabled as telegramEnabled,
   createLiveMessage,
 } from "./telegram.js";
 import { generateBriefing } from "./briefing.js";
-import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, setPositionInstruction, updatePnlAndCheckExits, queuePeakConfirmation, resolvePendingPeak, queueTrailingDropConfirmation, resolvePendingTrailingDrop } from "./state.js";
+import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, setPositionInstruction, updatePnlAndCheckExits, queuePeakConfirmation, resolvePendingPeak, queueTrailingDropConfirmation, resolvePendingTrailingDrop, getTodayPnl } from "./state.js";
 import { getActiveStrategy } from "./strategy-library.js";
 import { recordPositionSnapshot, recallForPool, addPoolNote } from "./pool-memory.js";
 import { checkSmartWalletsOnPool } from "./smart-wallets.js";
@@ -692,8 +693,20 @@ Summarize the current portfolio health, total fees earned, and performance of al
     }
   });
 
-  // Morning Briefing at 8:00 AM UTC+7 (1:00 AM UTC)
-  const briefingTask = cron.schedule(`0 1 * * *`, async () => {
+  // Position update every 30 minutes
+  const positionUpdateTask = cron.schedule(`*/30 * * * *`, async () => {
+    try {
+      const result = await getMyPositions({ force: true, silent: true }).catch(() => null);
+      if (!result?.positions?.length) return;
+      const balances = await getWalletBalances({}).catch(() => null);
+      await notifyPositionUpdate(result.positions, balances ?? null, getTodayPnl());
+    } catch (e) {
+      log("cron_error", `Position update failed: ${e.message}`);
+    }
+  });
+
+  // Daily Briefing at 9:00 AM EDT (13:00 UTC)
+  const briefingTask = cron.schedule(`0 13 * * *`, async () => {
     await runBriefing();
   }, { timezone: 'UTC' });
 
@@ -756,7 +769,7 @@ Summarize the current portfolio health, total fees earned, and performance of al
     }
   }, 30_000);
 
-  _cronTasks = [mgmtTask, screenTask, healthTask, briefingTask, briefingWatchdog];
+  _cronTasks = [mgmtTask, screenTask, healthTask, positionUpdateTask, briefingTask, briefingWatchdog];
   // Store interval ref so stopCronJobs can clear it
   _cronTasks._pnlPollInterval = pnlPollInterval;
   log("cron", `Cycles started — management every ${config.schedule.managementIntervalMin}m, screening every ${config.schedule.screeningIntervalMin}m`);
