@@ -13,6 +13,7 @@ import BN from "bn.js";
 import bs58 from "bs58";
 import { config, computeDeployAmount } from "../config.js";
 import { log } from "../logger.js";
+import { handlePostClose } from "../savings.js";
 import {
   trackPosition,
   markOutOfRange,
@@ -1818,6 +1819,8 @@ export async function closePosition({ position_address, reason }) {
         close_reason: reason || "agent decision",
       });
 
+      await handlePostClose({ pnl_usd: pnlUsd, position: position_address });
+
       appendDecision({
         type: "close",
         actor: "MANAGER",
@@ -1848,6 +1851,9 @@ export async function closePosition({ position_address, reason }) {
         txs: txHashes,
         pnl_usd: pnlUsd,
         pnl_pct: pnlPct,
+        fees_usd: feesUsd,
+        minutes_held: minutesHeld,
+        close_reason: reason || "agent decision",
         base_mint: pool.lbPair.tokenXMint.toString(),
       };
     }
