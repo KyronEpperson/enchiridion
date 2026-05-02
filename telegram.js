@@ -418,8 +418,8 @@ export async function notifyDeploy({ pair, amountSol, position, tx, priceRange, 
     priceStr +
     coverageStr +
     poolStr +
-    `🔑 Position: <code>${position?.slice(0, 8)}...</code>\n` +
-    `🔗 Tx: <code>${tx?.slice(0, 16)}...</code>`
+    (position ? `🔑 Position: <code>${position}</code>\n` : "") +
+    (tx ? `🔗 Tx: <code>${tx}</code>` : "")
   );
 }
 
@@ -509,7 +509,7 @@ export async function notifySwap({ inputSymbol, outputSymbol, amountIn, amountOu
   await sendHTML(
     `🔄 <b>Swapped</b> ${inputSymbol} → ${outputSymbol}\n` +
     `In: ${amountIn ?? "?"} | Out: ${amountOut ?? "?"}\n` +
-    `Tx: <code>${tx?.slice(0, 16)}...</code>`
+    (tx ? `Tx: <code>${tx}</code>` : "")
   );
 }
 
