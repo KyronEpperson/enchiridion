@@ -432,27 +432,44 @@ export async function notifyDeploy({ pair, amountSol, position, tx, priceRange, 
   );
 }
 
-export async function notifyClose({ pair, pnlUsd, pnlPct, feesUsd, minutesHeld, closeReason, dailyPnlUsd, dailyFeesUsd, dailyCloses }) {
+export async function notifyClose({ pair, pnlUsd, pnlPct, feesUsd, minutesHeld, closeReason, dailyPnlUsd, dailyFeesUsd, dailyCloses, balances }) {
   if (hasActiveLiveMessage()) return;
   const sign = pnlUsd >= 0 ? "+" : "";
   const emoji = pnlUsd >= 0 ? "🟢" : "🔴";
   const hours = minutesHeld ? Math.floor(minutesHeld / 60) : 0;
   const mins = minutesHeld ? minutesHeld % 60 : 0;
   const heldStr = minutesHeld ? (hours > 0 ? `${hours}h ${mins}m` : `${mins}m`) : "—";
-  const dailySign = (dailyPnlUsd ?? 0) >= 0 ? "+" : "";
-  const dailyLine = dailyCloses != null
-    ? `\n📅 Today (${dailyCloses} trades): ${dailySign}$${(dailyPnlUsd ?? 0).toFixed(2)} PnL | $${(dailyFeesUsd ?? 0).toFixed(2)} fees`
-    : "";
   const priceMove = (pnlUsd ?? 0) - (feesUsd ?? 0);
   const priceMoveSign = priceMove >= 0 ? "+" : "";
+
+  const winsPnl   = balances?._dailyWinsPnl   ?? null;
+  const lossesPnl = balances?._dailyLossesPnl ?? null;
+  const todayLine = dailyCloses != null
+    ? `💰 Today: ${dailyCloses > 0 ? `+$${(winsPnl ?? 0).toFixed(2)} / -$${Math.abs(lossesPnl ?? 0).toFixed(2)}` : "$0.00"}`
+    : `💰 Today: $0.00`;
+
+  const STARTING_SOL = 5.18;
+  const walletTotalUsd = balances?.total_usd ?? null;
+  const solPrice       = balances?.sol_price ?? null;
+
+  let accountPnlLine = "";
+  if (solPrice && walletTotalUsd != null) {
+    const startingUsd  = STARTING_SOL * solPrice;
+    const accountPnlUsd = walletTotalUsd - startingUsd;
+    const accountPnlPct = (accountPnlUsd / startingUsd) * 100;
+    const accountSign   = accountPnlUsd >= 0 ? "+" : "";
+    accountPnlLine = `📈 Account PnL: ${accountSign}$${accountPnlUsd.toFixed(2)} (${accountSign}${accountPnlPct.toFixed(2)}%) | Total: $${walletTotalUsd.toFixed(2)}`;
+  }
+
   await sendHTML(
     `🔒 <b>Closed — ${pair}</b>\n` +
     `────────────────\n` +
     `${emoji} PnL: ${sign}$${(pnlUsd ?? 0).toFixed(2)} (${sign}${(pnlPct ?? 0).toFixed(2)}%)\n` +
     `💎 Fees: $${(feesUsd ?? 0).toFixed(2)} | Price: ${priceMoveSign}$${priceMove.toFixed(2)}\n` +
     `⏱ Time held: ${heldStr}\n` +
-    `📋 Reason: ${closeReason ?? "agent decision"}` +
-    dailyLine
+    `📋 Reason: ${closeReason ?? "agent decision"}\n\n` +
+    todayLine +
+    (accountPnlLine ? `\n${accountPnlLine}` : "")
   );
 }
 

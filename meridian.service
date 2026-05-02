@@ -1,0 +1,17 @@
+[Unit]
+Description=Meridian LP Bot
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kii
+WorkingDirectory=/home/kii/ai-studio/agents/meridian
+ExecStart=/usr/bin/node index.js
+Restart=on-failure
+RestartSec=10
+StandardOutput=append:/home/kii/ai-studio/agents/meridian/logs/meridian.log
+StandardError=append:/home/kii/ai-studio/agents/meridian/logs/meridian.log
+
+[Install]
+WantedBy=multi-user.target

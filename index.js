@@ -6,7 +6,7 @@ import { log } from "./logger.js";
 import { getMyPositions, closePosition, getActiveBin } from "./tools/dlmm.js";
 import { getWalletBalances } from "./tools/wallet.js";
 import { getTopCandidates } from "./tools/screening.js";
-import { config, reloadScreeningThresholds, computeDeployAmount } from "./config.js";
+import { config, reloadScreeningThresholds, computeDeployAmount, savePoolWhitelist } from "./config.js";
 import { evolveThresholds, getPerformanceSummary } from "./lessons.js";
 import { executeTool, registerCronRestarter } from "./tools/executor.js";
 import {
@@ -784,6 +784,8 @@ async function shutdown(signal) {
   stopPolling();
   const positions = await getMyPositions();
   log("shutdown", `Open positions at shutdown: ${positions.total_positions}`);
+  const now = new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  await sendMessage(`🔴 <b>Meridian offline</b> | ${now}\nOpen positions: ${positions.total_positions}`).catch(() => {});
   process.exit(0);
 }
 
@@ -1191,6 +1193,10 @@ function formatHelpText() {
     "/screen — refresh deterministic candidate list",
     "/candidates — show latest cached candidates",
     "/deploy <n> — deploy candidate by cached index",
+    "/whitelist — show pools that bypass fee/TVL gate",
+    "/whitelist add <pool> — add pool to whitelist",
+    "/whitelist remove <pool> — remove pool from whitelist",
+    "/wdeploy <pool> — whitelist + deploy in one command",
     "/briefing — morning briefing",
     "/hive — HiveMind sync status",
     "/hive pull — manual HiveMind pull now",
@@ -1472,6 +1478,59 @@ async function telegramHandler(msg) {
         `Position: ${result.position || "n/a"}`,
         result.txs?.length ? `Tx: ${result.txs[0]}` : null,
       ].filter(Boolean).join("\n")).catch(() => {});
+    } catch (e) {
+      await sendMessage(`Error: ${e.message}`).catch(() => {});
+    }
+    return;
+  }
+
+  const wdeployMatch = text.match(/^\/wdeploy\s+(\S+)$/i);
+  if (wdeployMatch) {
+    const poolAddress = wdeployMatch[1];
+    try {
+      const wl = config.screening.poolWhitelist ?? [];
+      if (!wl.includes(poolAddress)) savePoolWhitelist([...wl, poolAddress]);
+      await sendMessage(`Whitelisted ${poolAddress.slice(0, 12)}... Deploying now...`);
+      const deployAmount = computeDeployAmount((await getWalletBalances()).sol);
+      const result = await executeTool("deploy_position", {
+        pool_address: poolAddress,
+        amount_y: deployAmount,
+        strategy: config.strategy.strategy,
+        bins_below: config.strategy.binsBelow ?? 69,
+        bins_above: 0,
+      });
+      if (result?.success === false || result?.error) throw new Error(result.error || "Deploy failed");
+      await sendMessage([
+        `Deployed ${poolAddress.slice(0, 12)}...`,
+        `Amount: ${deployAmount} SOL`,
+        `Position: ${result.position || "n/a"}`,
+        result.txs?.length ? `Tx: ${result.txs[0]}` : null,
+      ].filter(Boolean).join("\n")).catch(() => {});
+    } catch (e) {
+      await sendMessage(`Error: ${e.message}`).catch(() => {});
+    }
+    return;
+  }
+
+  const whitelistMatch = text.match(/^\/whitelist(?:\s+(add|remove)\s+(\S+))?$/i);
+  if (whitelistMatch || text === "/whitelist") {
+    try {
+      const wl = config.screening.poolWhitelist ?? [];
+      const action = whitelistMatch?.[1]?.toLowerCase();
+      const pool = whitelistMatch?.[2];
+      if (!action) {
+        if (!wl.length) { await sendMessage("Pool whitelist is empty.\n\nUse /whitelist add <pool_address> to add a pool."); return; }
+        const lines = wl.map((p, i) => `${i + 1}. ${p}`).join("\n");
+        await sendMessage(`Whitelisted pools (${wl.length}) — these bypass the fee/TVL gate:\n\n${lines}`);
+      } else if (action === "add") {
+        if (wl.includes(pool)) { await sendMessage(`${pool.slice(0, 12)}... is already whitelisted.`); return; }
+        savePoolWhitelist([...wl, pool]);
+        await sendMessage(`Added to whitelist:\n${pool}\n\nTotal: ${wl.length + 1} pool(s). Fee/TVL gate bypassed for this pool on next deploy.`);
+      } else if (action === "remove") {
+        if (!wl.includes(pool)) { await sendMessage(`${pool.slice(0, 12)}... is not in the whitelist.`); return; }
+        savePoolWhitelist(wl.filter((p) => p !== pool));
+        await sendMessage(`Removed from whitelist:\n${pool}`);
+      }
     } catch (e) {
       await sendMessage(`Error: ${e.message}`).catch(() => {});
     }
@@ -1862,6 +1921,8 @@ Focus on: hold duration, entry/exit timing, what win rates look like, whether sc
   startCronJobs();
   maybeRunMissedBriefing().catch(() => { });
   startPolling(telegramHandler);
+  const _startTime = new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  sendMessage(`🟢 <b>Meridian online</b> | ${_startTime}`).catch(() => {});
   (async () => {
     try {
       const startupStep3 = process.env.DRY_RUN === "true"

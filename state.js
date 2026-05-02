@@ -193,18 +193,21 @@ export function recordClosePnl(pnl_usd, fees_usd) {
   const state = load();
   const today = new Date().toISOString().slice(0, 10);
   if (!state.dailyPnl) state.dailyPnl = {};
-  if (!state.dailyPnl[today]) state.dailyPnl[today] = { pnl_usd: 0, fees_usd: 0, closes: 0 };
-  state.dailyPnl[today].pnl_usd += pnl_usd ?? 0;
-  state.dailyPnl[today].fees_usd += fees_usd ?? 0;
-  state.dailyPnl[today].closes += 1;
+  if (!state.dailyPnl[today]) state.dailyPnl[today] = { pnl_usd: 0, fees_usd: 0, closes: 0, wins: 0, losses: 0, wins_pnl: 0, losses_pnl: 0 };
+  const d = state.dailyPnl[today];
+  d.pnl_usd  += pnl_usd  ?? 0;
+  d.fees_usd += fees_usd ?? 0;
+  d.closes   += 1;
+  if ((pnl_usd ?? 0) >= 0) { d.wins = (d.wins || 0) + 1; d.wins_pnl = (d.wins_pnl || 0) + (pnl_usd ?? 0); }
+  else                      { d.losses = (d.losses || 0) + 1; d.losses_pnl = (d.losses_pnl || 0) + (pnl_usd ?? 0); }
   save(state);
-  return state.dailyPnl[today];
+  return d;
 }
 
 export function getTodayPnl() {
   const state = load();
   const today = new Date().toISOString().slice(0, 10);
-  return state.dailyPnl?.[today] ?? { pnl_usd: 0, fees_usd: 0, closes: 0 };
+  return state.dailyPnl?.[today] ?? { pnl_usd: 0, fees_usd: 0, closes: 0, wins: 0, losses: 0, wins_pnl: 0, losses_pnl: 0 };
 }
 
 /**

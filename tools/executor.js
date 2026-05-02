@@ -96,7 +96,9 @@ async function validateDeployPoolThresholds(args) {
 
   const feeActiveTvlRatio = poolDetailFeeActiveTvlRatio(detail);
   const minFeeActiveTvlRatio = numberOrNull(config.screening.minFeeActiveTvlRatio);
+  const isWhitelisted = (config.screening.poolWhitelist ?? []).includes(args.pool_address);
   if (
+    !isWhitelisted &&
     minFeeActiveTvlRatio != null &&
     minFeeActiveTvlRatio > 0 &&
     (feeActiveTvlRatio == null || feeActiveTvlRatio < minFeeActiveTvlRatio)
@@ -523,7 +525,9 @@ export async function executeTool(name, args) {
         notifyDeploy({ pair: result.pool_name || args.pool_name || args.pool_address?.slice(0, 8), amountSol: args.amount_y ?? args.amount_sol ?? 0, position: result.position, tx: result.txs?.[0] ?? result.tx, priceRange: result.price_range, rangeCoverage: result.range_coverage, binStep: result.bin_step, baseFee: result.base_fee }).catch(() => {});
       } else if (name === "close_position") {
         const daily = recordClosePnl(result.pnl_usd ?? 0, result.fees_usd ?? 0);
-        notifyClose({ pair: result.pool_name || args.position_address?.slice(0, 8), pnlUsd: result.pnl_usd ?? 0, pnlPct: result.pnl_pct ?? 0, feesUsd: result.fees_usd ?? 0, minutesHeld: result.minutes_held ?? 0, closeReason: result.close_reason ?? args.reason ?? "agent decision", dailyPnlUsd: daily.pnl_usd, dailyFeesUsd: daily.fees_usd, dailyCloses: daily.closes }).catch(() => {});
+        const closeBalances = await getWalletBalances({}).catch(() => null);
+        if (closeBalances) { closeBalances._dailyWinsPnl = daily.wins_pnl ?? 0; closeBalances._dailyLossesPnl = daily.losses_pnl ?? 0; }
+        notifyClose({ pair: result.pool_name || args.position_address?.slice(0, 8), pnlUsd: result.pnl_usd ?? 0, pnlPct: result.pnl_pct ?? 0, feesUsd: result.fees_usd ?? 0, minutesHeld: result.minutes_held ?? 0, closeReason: result.close_reason ?? args.reason ?? "agent decision", dailyPnlUsd: daily.pnl_usd, dailyFeesUsd: daily.fees_usd, dailyCloses: daily.closes, balances: closeBalances }).catch(() => {});
         // Note low-yield closes in pool memory so screener avoids redeploying
         if (args.reason && args.reason.toLowerCase().includes("yield")) {
           const poolAddr = result.pool || args.pool_address;

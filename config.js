@@ -67,6 +67,7 @@ export const config = {
     maxTop10Pct:       u.maxTop10Pct       ?? 60,  // max top 10 holders concentration
     allowedLaunchpads: u.allowedLaunchpads ?? [],  // allow-list launchpads, [] = no allow-list
     blockedLaunchpads:  u.blockedLaunchpads  ?? [],  // e.g. ["letsbonk.fun", "pump.fun"]
+    poolWhitelist:     u.poolWhitelist      ?? [],  // manually approved pools that bypass fee/TVL gate
     minTokenAgeHours:   u.minTokenAgeHours   ?? null, // null = no minimum
     maxTokenAgeHours:   u.maxTokenAgeHours   ?? null, // null = no maximum
     athFilterPct:       u.athFilterPct       ?? null, // e.g. -20 = only deploy if price is >= 20% below ATH
@@ -243,5 +244,17 @@ export function reloadScreeningThresholds() {
     if (fresh.maxBotHoldersPct  != null) s.maxBotHoldersPct = fresh.maxBotHoldersPct;
     if (fresh.allowedLaunchpads !== undefined) s.allowedLaunchpads = fresh.allowedLaunchpads;
     if (fresh.blockedLaunchpads !== undefined) s.blockedLaunchpads = fresh.blockedLaunchpads;
+    if (fresh.poolWhitelist     !== undefined) s.poolWhitelist     = fresh.poolWhitelist;
   } catch { /* ignore */ }
+}
+
+/**
+ * Persist a new poolWhitelist array to user-config.json and update in-memory config.
+ */
+export function savePoolWhitelist(whitelist) {
+  if (!fs.existsSync(USER_CONFIG_PATH)) return;
+  const raw = JSON.parse(fs.readFileSync(USER_CONFIG_PATH, "utf8"));
+  raw.poolWhitelist = whitelist;
+  fs.writeFileSync(USER_CONFIG_PATH, JSON.stringify(raw, null, 2));
+  config.screening.poolWhitelist = whitelist;
 }
