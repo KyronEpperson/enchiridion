@@ -15,7 +15,8 @@ const ALLOWED_USER_IDS = new Set(
     .filter(Boolean)
 );
 
-let chatId   = process.env.TELEGRAM_CHAT_ID || null;
+let chatId          = process.env.TELEGRAM_CHAT_ID || null;
+let _privateChatId  = null; // set during private message handling, cleared after reply
 let _offset  = 0;
 let _polling = false;
 let _liveMessageDepth = 0;
@@ -53,6 +54,13 @@ function isAuthorizedIncomingMessage(msg) {
   const senderUserId = msg.from?.id != null ? String(msg.from.id) : null;
   const chatType = msg.chat?.type || "unknown";
 
+  // Private messages: allow through so owner can control the bot directly.
+  // Log the sender ID so it can be added to TELEGRAM_ALLOWED_USER_IDS.
+  if (chatType === "private") {
+    log("telegram_cmd", `Private message from user ${senderUserId} (chat ${incomingChatId})`);
+    return true;
+  }
+
   if (!chatId) {
     if (!_warnedMissingChatId) {
       log("telegram_warn", "Ignoring inbound Telegram messages because TELEGRAM_CHAT_ID / user-config.telegramChatId is not configured. Auto-registration is disabled for safety.");
@@ -63,7 +71,7 @@ function isAuthorizedIncomingMessage(msg) {
 
   if (incomingChatId !== chatId) return false;
 
-  if (chatType !== "private" && ALLOWED_USER_IDS.size === 0) {
+  if (ALLOWED_USER_IDS.size === 0) {
     if (!_warnedMissingAllowedUsers) {
       log("telegram_warn", "Ignoring group Telegram messages because TELEGRAM_ALLOWED_USER_IDS is not configured. Set explicit allowed user IDs for command/control.");
       _warnedMissingAllowedUsers = true;
@@ -71,9 +79,7 @@ function isAuthorizedIncomingMessage(msg) {
     return false;
   }
 
-  if (ALLOWED_USER_IDS.size > 0) {
-    if (!senderUserId || !ALLOWED_USER_IDS.has(senderUserId)) return false;
-  }
+  if (!senderUserId || !ALLOWED_USER_IDS.has(senderUserId)) return false;
 
   return true;
 }
@@ -84,12 +90,13 @@ export function isEnabled() {
 }
 
 async function postTelegram(method, body) {
-  if (!TOKEN || !chatId) return null;
+  const target = _privateChatId || chatId;
+  if (!TOKEN || !target) return null;
   try {
     const res = await fetch(`${BASE}/${method}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, ...body }),
+      body: JSON.stringify({ chat_id: target, ...body }),
     });
     if (!res.ok) {
       const err = await res.text();
@@ -376,7 +383,9 @@ async function poll(onMessage) {
         const msg = update.message;
         if (!msg?.text) continue;
         if (!isAuthorizedIncomingMessage(msg)) continue;
+        if (msg.chat?.type === "private") _privateChatId = String(msg.chat.id);
         await onMessage(msg);
+        _privateChatId = null;
       }
     } catch (e) {
       if (!e.message?.includes("aborted")) {
