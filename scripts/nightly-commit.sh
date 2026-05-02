@@ -1,8 +1,8 @@
 #!/bin/bash
 
 REPO="/home/kii/ai-studio/agents/meridian"
-BOT_TOKEN="REDACTED"
-CHAT_ID="REDACTED"
+BOT_TOKEN="${TELEGRAM_BOT_TOKEN}"
+CHAT_ID="${TELEGRAM_CHAT_ID}"
 DATE=$(date '+%Y-%m-%d %I:%M%p CST')
 
 send_telegram() {
