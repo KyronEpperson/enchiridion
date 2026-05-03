@@ -1,8 +1,8 @@
-# Meridian
+# Enchiridion
 
 **Autonomous Meteora DLMM liquidity management agent for Solana, powered by LLMs.**
 
-Meridian runs continuous screening and management cycles, deploying capital into high-quality Meteora DLMM pools and closing positions based on live PnL, yield, and range data. It learns from every position it closes.
+Enchiridion runs continuous screening and management cycles, deploying capital into high-quality Meteora DLMM pools and closing positions based on live PnL, yield, and range data. It learns from every position it closes.
 
 ---
 
@@ -19,7 +19,7 @@ Meridian runs continuous screening and management cycles, deploying capital into
 
 ## How it works
 
-Meridian runs a **ReAct agent loop** — each cycle the LLM reasons over live data, calls tools, and acts. Two specialized agents run on independent cron schedules:
+Enchiridion runs a **ReAct agent loop** — each cycle the LLM reasons over live data, calls tools, and acts. Two specialized agents run on independent cron schedules:
 
 | Agent | Default interval | Role |
 |---|---|---|
@@ -53,8 +53,8 @@ Agents are powered via **OpenRouter** and can be swapped for any compatible mode
 ### 1. Clone & install
 
 ```bash
-git clone https://github.com/yunus-0x/meridian
-cd meridian
+git clone https://github.com/yunus-0x/enchiridion
+cd enchiridion
 npm install
 ```
 
@@ -90,7 +90,7 @@ printf "replace-with-a-long-local-key\n" > .envrypt
 npm run env:encrypt
 ```
 
-Meridian loads envrypt-style encrypted values automatically. Keep `.env.raw` and `.envrypt` local; both are gitignored.
+Enchiridion loads envrypt-style encrypted values automatically. Keep `.env.raw` and `.envrypt` local; both are gitignored.
 
 Copy config and edit as needed:
 
@@ -107,7 +107,7 @@ npm run dev    # dry run — no on-chain transactions
 npm start      # live mode
 ```
 
-On startup Meridian fetches your wallet balance, open positions, and top pool candidates, then begins autonomous cycles immediately.
+On startup Enchiridion fetches your wallet balance, open positions, and top pool candidates, then begins autonomous cycles immediately.
 
 ---
 
@@ -143,10 +143,10 @@ REPL commands:
 
 ### Claude Code terminal (recommended)
 
-Install [Claude Code](https://claude.ai/code) and use it from inside the meridian directory. Claude Code has built-in agents and slash commands that use the `meridian` CLI under the hood.
+Install [Claude Code](https://claude.ai/code) and use it from inside the enchiridion directory. Claude Code has built-in agents and slash commands that use the `enchiridion` CLI under the hood.
 
 ```bash
-cd meridian
+cd enchiridion
 claude
 ```
 
@@ -191,11 +191,11 @@ Run screening or management on a timer inside Claude Code:
 
 ### CLI (direct tool invocation)
 
-The `meridian` CLI gives you direct access to every tool with JSON output — useful for scripting, debugging, or piping into other tools.
+The `enchiridion` CLI gives you direct access to every tool with JSON output — useful for scripting, debugging, or piping into other tools.
 
 ```bash
 npm install -g .   # install globally (once)
-meridian <command> [flags]
+enchiridion <command> [flags]
 ```
 
 Or run without installing:
@@ -207,83 +207,83 @@ node cli.js <command> [flags]
 **Positions & PnL**
 
 ```bash
-meridian positions
-meridian pnl <position_address>
-meridian wallet-positions --wallet <addr>
+enchiridion positions
+enchiridion pnl <position_address>
+enchiridion wallet-positions --wallet <addr>
 ```
 
 **Screening**
 
 ```bash
-meridian candidates --limit 5
-meridian pool-detail --pool <addr> [--timeframe 5m]
-meridian active-bin --pool <addr>
-meridian search-pools --query <name_or_symbol>
-meridian study --pool <addr> [--limit 4]
+enchiridion candidates --limit 5
+enchiridion pool-detail --pool <addr> [--timeframe 5m]
+enchiridion active-bin --pool <addr>
+enchiridion search-pools --query <name_or_symbol>
+enchiridion study --pool <addr> [--limit 4]
 ```
 
 **Token research**
 
 ```bash
-meridian token-info --query <mint_or_symbol>
-meridian token-holders --mint <addr> [--limit 20]
-meridian token-narrative --mint <addr>
+enchiridion token-info --query <mint_or_symbol>
+enchiridion token-holders --mint <addr> [--limit 20]
+enchiridion token-narrative --mint <addr>
 ```
 
 **Deploy & manage**
 
 ```bash
-meridian deploy --pool <addr> --amount <sol> [--bins-below 69] [--bins-above 0] [--strategy bid_ask|spot|curve] [--dry-run]
-meridian claim --position <addr>
-meridian close --position <addr> [--skip-swap] [--dry-run]
-meridian swap --from <mint> --to <mint> --amount <n> [--dry-run]
-meridian add-liquidity --position <addr> --pool <addr> [--amount-x <n>] [--amount-y <n>] [--strategy spot]
-meridian withdraw-liquidity --position <addr> --pool <addr> [--bps 10000]
+enchiridion deploy --pool <addr> --amount <sol> [--bins-below 69] [--bins-above 0] [--strategy bid_ask|spot|curve] [--dry-run]
+enchiridion claim --position <addr>
+enchiridion close --position <addr> [--skip-swap] [--dry-run]
+enchiridion swap --from <mint> --to <mint> --amount <n> [--dry-run]
+enchiridion add-liquidity --position <addr> --pool <addr> [--amount-x <n>] [--amount-y <n>] [--strategy spot]
+enchiridion withdraw-liquidity --position <addr> --pool <addr> [--bps 10000]
 ```
 
 **Agent cycles**
 
 ```bash
-meridian screen [--dry-run] [--silent]   # one AI screening cycle
-meridian manage [--dry-run] [--silent]   # one AI management cycle
-meridian start [--dry-run]               # start autonomous agent with cron jobs
+enchiridion screen [--dry-run] [--silent]   # one AI screening cycle
+enchiridion manage [--dry-run] [--silent]   # one AI management cycle
+enchiridion start [--dry-run]               # start autonomous agent with cron jobs
 ```
 
 **Config**
 
 ```bash
-meridian config get
-meridian config set <key> <value>
+enchiridion config get
+enchiridion config set <key> <value>
 ```
 
 **Learning & memory**
 
 ```bash
-meridian lessons
-meridian lessons add "your lesson text"
-meridian performance [--limit 200]
-meridian evolve
-meridian pool-memory --pool <addr>
+enchiridion lessons
+enchiridion lessons add "your lesson text"
+enchiridion performance [--limit 200]
+enchiridion evolve
+enchiridion pool-memory --pool <addr>
 ```
 
 **Blacklist**
 
 ```bash
-meridian blacklist list
-meridian blacklist add --mint <addr> --reason "reason"
+enchiridion blacklist list
+enchiridion blacklist add --mint <addr> --reason "reason"
 ```
 
 **Discord signals**
 
 ```bash
-meridian discord-signals
-meridian discord-signals clear
+enchiridion discord-signals
+enchiridion discord-signals clear
 ```
 
 **Balance**
 
 ```bash
-meridian balance
+enchiridion balance
 ```
 
 **Flags**
@@ -362,7 +362,7 @@ Add known rug/farm deployer wallet addresses to `deployer-blacklist.json`:
 
 ### Notifications
 
-Meridian sends notifications automatically for:
+Enchiridion sends notifications automatically for:
 - Management cycle reports (reasoning + decisions)
 - Screening cycle reports (what it found, whether it deployed)
 - OOR alerts when a position leaves range past `outOfRangeWaitMinutes`
@@ -446,7 +446,7 @@ All fields are optional — defaults shown. Edit `user-config.json`.
 2. Add `TELEGRAM_BOT_TOKEN=<token>` to your `.env`
 3. Set the exact Telegram chat and allowed controller user IDs in `.env`
 
-Meridian no longer auto-registers the first chat for safety. You must set:
+Enchiridion no longer auto-registers the first chat for safety. You must set:
 
 ```env
 TELEGRAM_BOT_TOKEN=<token>
@@ -494,23 +494,23 @@ This analyzes closed position performance (win rate, avg PnL, fee yields) and au
 
 ## HiveMind
 
-HiveMind sync uses Agent Meridian by default. Shared lessons, presets, and performance summaries are routed through the configured Agent Meridian API.
+HiveMind sync uses Agent Enchiridion by default. Shared lessons, presets, and performance summaries are routed through the configured Agent Enchiridion API.
 
-**What you get:** shared lessons, strategy presets, and crowd performance context from other Meridian agents.
+**What you get:** shared lessons, strategy presets, and crowd performance context from other Enchiridion agents.
 
 **What you share:** lessons and closed-position performance. Wallet private keys and balances are never sent.
 
 ### Setup
 
-No manual HiveMind registration is required for the shared Agent Meridian setup. `hiveMindUrl`, `hiveMindApiKey`, and `publicApiKey` have built-in Agent Meridian defaults.
+No manual HiveMind registration is required for the shared Agent Enchiridion setup. `hiveMindUrl`, `hiveMindApiKey`, and `publicApiKey` have built-in Agent Enchiridion defaults.
 
 ### Disable
 
-HiveMind disable behavior needs an explicit config flag before empty strings can be used as a disable mechanism. Empty strings currently fall back to Agent Meridian defaults.
+HiveMind disable behavior needs an explicit config flag before empty strings can be used as a disable mechanism. Empty strings currently fall back to Agent Enchiridion defaults.
 
 ### Self-hosting
 
-See [meridian-hive](https://github.com/fciaf420/meridian-hive) for the server source.
+See [enchiridion-hive](https://github.com/fciaf420/enchiridion-hive) for the server source.
 
 ---
 
@@ -538,7 +538,7 @@ lessons.js          Learning engine: records performance, derives lessons, evolv
 pool-memory.js      Per-pool deploy history + snapshots
 strategy-library.js Saved LP strategies
 telegram.js         Telegram bot: polling + notifications
-hivemind.js         Agent Meridian HiveMind sync
+hivemind.js         Agent Enchiridion HiveMind sync
 smart-wallets.js    KOL/alpha wallet tracker
 token-blacklist.js  Permanent token blacklist
 cli.js              Direct CLI — every tool as a subcommand with JSON output

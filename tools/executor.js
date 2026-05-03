@@ -184,7 +184,7 @@ function normalizeConfigValue(key, value) {
     "agentId",
     "hiveMindPullMode",
     "publicApiKey",
-    "agentMeridianApiUrl",
+    "agentEnchiridionApiUrl",
   ]);
   if (value === null) return null;
   if (booleanKeys.has(key)) return coerceBoolean(value, key);
@@ -364,9 +364,9 @@ const toolMap = {
       hiveMindApiKey: ["hiveMind", "apiKey"],
       agentId: ["hiveMind", "agentId"],
       hiveMindPullMode: ["hiveMind", "pullMode"],
-      // meridian api / relay
+      // enchiridion api / relay
       publicApiKey: ["api", "publicApiKey"],
-      agentMeridianApiUrl: ["api", "url"],
+      agentEnchiridionApiUrl: ["api", "url"],
       lpAgentRelayEnabled: ["api", "lpAgentRelayEnabled"],
       // chart indicators
       chartIndicatorsEnabled: ["indicators", "enabled", ["chartIndicators", "enabled"]],
@@ -526,7 +526,12 @@ export async function executeTool(name, args) {
       } else if (name === "close_position") {
         const daily = recordClosePnl(result.pnl_usd ?? 0, result.fees_usd ?? 0);
         const closeBalances = await getWalletBalances({}).catch(() => null);
-        if (closeBalances) { closeBalances._dailyWinsPnl = daily.wins_pnl ?? 0; closeBalances._dailyLossesPnl = daily.losses_pnl ?? 0; }
+        if (closeBalances) {
+          closeBalances._dailyWinsPnl = daily.wins_pnl ?? 0;
+          closeBalances._dailyLossesPnl = daily.losses_pnl ?? 0;
+          const openPositions = await getMyPositions({ force: true }).catch(() => null);
+          closeBalances._openPositionsUsd = (openPositions ?? []).reduce((sum, p) => sum + (p.total_value_usd ?? 0), 0);
+        }
         notifyClose({ pair: result.pool_name || args.position_address?.slice(0, 8), pnlUsd: result.pnl_usd ?? 0, pnlPct: result.pnl_pct ?? 0, feesUsd: result.fees_usd ?? 0, minutesHeld: result.minutes_held ?? 0, closeReason: result.close_reason ?? args.reason ?? "agent decision", dailyPnlUsd: daily.pnl_usd, dailyFeesUsd: daily.fees_usd, dailyCloses: daily.closes, balances: closeBalances }).catch(() => {});
         // Note low-yield closes in pool memory so screener avoids redeploying
         if (args.reason && args.reason.toLowerCase().includes("yield")) {

@@ -1,0 +1,17 @@
+[Unit]
+Description=Enchiridion LP Bot
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kii
+WorkingDirectory=/home/kii/ai-studio/agents/enchiridion
+ExecStart=/usr/bin/node index.js
+Restart=on-failure
+RestartSec=10
+StandardOutput=append:/home/kii/ai-studio/agents/enchiridion/logs/enchiridion.log
+StandardError=append:/home/kii/ai-studio/agents/enchiridion/logs/enchiridion.log
+
+[Install]
+WantedBy=multi-user.target

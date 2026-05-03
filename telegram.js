@@ -451,14 +451,16 @@ export async function notifyClose({ pair, pnlUsd, pnlPct, feesUsd, minutesHeld, 
   const STARTING_SOL = 5.18;
   const walletTotalUsd = balances?.total_usd ?? null;
   const solPrice       = balances?.sol_price ?? null;
+  const openPositionsUsd = balances?._openPositionsUsd ?? 0;
 
   let accountPnlLine = "";
   if (solPrice && walletTotalUsd != null) {
-    const startingUsd  = STARTING_SOL * solPrice;
-    const accountPnlUsd = walletTotalUsd - startingUsd;
+    const totalUsd      = walletTotalUsd + openPositionsUsd;
+    const startingUsd   = STARTING_SOL * solPrice;
+    const accountPnlUsd = totalUsd - startingUsd;
     const accountPnlPct = (accountPnlUsd / startingUsd) * 100;
     const accountSign   = accountPnlUsd >= 0 ? "+" : "";
-    accountPnlLine = `📈 Account PnL: ${accountSign}$${accountPnlUsd.toFixed(2)} (${accountSign}${accountPnlPct.toFixed(2)}%) | Total: $${walletTotalUsd.toFixed(2)}`;
+    accountPnlLine = `📈 Account PnL: ${accountSign}$${accountPnlUsd.toFixed(2)} (${accountSign}${accountPnlPct.toFixed(2)}%) | Total: $${totalUsd.toFixed(2)}`;
   }
 
   await sendHTML(

@@ -83,7 +83,7 @@
 
   "agentId": "",
   "publicApiKey": "",
-  "agentMeridianApiUrl": "https://api.agentmeridian.xyz/api",
+  "agentEnchiridionApiUrl": "https://api.agentenchiridion.xyz/api",
   "lpAgentRelayEnabled": false,
   "chartIndicators": {
     "enabled": false,

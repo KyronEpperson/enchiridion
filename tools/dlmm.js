@@ -28,7 +28,7 @@ import { recordPerformance } from "../lessons.js";
 import { isBaseMintOnCooldown, isPoolOnCooldown } from "../pool-memory.js";
 import { normalizeMint } from "./wallet.js";
 import { appendDecision } from "../decision-log.js";
-import { agentMeridianJson, getAgentIdForRequests, getAgentMeridianHeaders } from "./agent-meridian.js";
+import { agentEnchiridionJson, getAgentIdForRequests, getAgentEnchiridionHeaders } from "./agent-enchiridion.js";
 
 // ─── Lazy SDK loader ───────────────────────────────────────────
 // @meteora-ag/dlmm → @coral-xyz/anchor uses CJS directory imports
@@ -595,11 +595,11 @@ export async function deployPosition({
       const wallet = getWallet();
       log(
         "deploy",
-        `Relay deploy via Agent Meridian: ${pool_address} activeBin ${activeBin.binId} bins ${minBinId}->${maxBinId} amountY=${finalAmountY}`,
+        `Relay deploy via Agent Enchiridion: ${pool_address} activeBin ${activeBin.binId} bins ${minBinId}->${maxBinId} amountY=${finalAmountY}`,
       );
-      const order = await agentMeridianJson("/execution/zap-in/order", {
+      const order = await agentEnchiridionJson("/execution/zap-in/order", {
         method: "POST",
-        headers: getAgentMeridianHeaders({ json: true }),
+        headers: getAgentEnchiridionHeaders({ json: true }),
         body: JSON.stringify({
           agentId: getAgentIdForRequests(),
           idempotencyKey: `deploy:${pool_address}:${minBinId}:${maxBinId}:${finalAmountY}:${finalAmountX}`,
@@ -626,9 +626,9 @@ export async function deployPosition({
 
       const addLiquidity = signSerializedTransactions(addLiquidityUnsigned, wallet);
       const swap = signSerializedTransactions(swapUnsigned, wallet);
-      const submit = await agentMeridianJson("/execution/zap-in/submit", {
+      const submit = await agentEnchiridionJson("/execution/zap-in/submit", {
         method: "POST",
-        headers: getAgentMeridianHeaders({ json: true }),
+        headers: getAgentEnchiridionHeaders({ json: true }),
         body: JSON.stringify({
           requestId: order.requestId,
           lastValidBlockHeight: order?.order?.lastValidBlockHeight,
@@ -922,7 +922,7 @@ export async function getPositionPnl({ pool_address, position_address }) {
   const walletAddress = getWallet().publicKey.toString();
   if (shouldUseLpAgentRelay()) {
     try {
-      const payload = await fetchOpenPositionsFromMeridian({
+      const payload = await fetchOpenPositionsFromEnchiridion({
         walletAddress,
         agentId: getAgentIdForRequests(),
       });
@@ -1035,13 +1035,13 @@ function deriveLpAgentPnlPct(lpData, solMode = false) {
   return (pnl / deposit) * 100;
 }
 
-async function fetchOpenPositionsFromMeridian({ walletAddress, agentId }) {
+async function fetchOpenPositionsFromEnchiridion({ walletAddress, agentId }) {
   const search = new URLSearchParams({
     owner: walletAddress,
     agentId: agentId || "agent-local",
   });
-  const payload = await agentMeridianJson(`/positions/open?${search.toString()}`, {
-    headers: getAgentMeridianHeaders(),
+  const payload = await agentEnchiridionJson(`/positions/open?${search.toString()}`, {
+    headers: getAgentEnchiridionHeaders(),
     retry: {
       maxElapsedMs: 30_000,
       perAttemptTimeoutMs: 10_000,
@@ -1072,8 +1072,8 @@ export async function getMyPositions({ force = false, silent = false } = {}) {
   _positionsInflight = (async () => { try {
     if (shouldUseLpAgentRelay()) {
       try {
-        if (!silent) log("positions", "Fetching open positions via Agent Meridian relay...");
-        const result = await fetchOpenPositionsFromMeridian({
+        if (!silent) log("positions", "Fetching open positions via Agent Enchiridion relay...");
+        const result = await fetchOpenPositionsFromEnchiridion({
           walletAddress,
           agentId: getAgentIdForRequests(),
         });
@@ -1088,7 +1088,7 @@ export async function getMyPositions({ force = false, silent = false } = {}) {
         _positionsCacheAt = Date.now();
         return _positionsCache;
       } catch (error) {
-        log("positions_warn", `Agent Meridian relay failed; falling back to Meteora/local positions path: ${error.message}`);
+        log("positions_warn", `Agent Enchiridion relay failed; falling back to Meteora/local positions path: ${error.message}`);
       }
     }
 
@@ -1402,9 +1402,9 @@ export async function closePosition({ position_address, reason }) {
       const closeToBinId = livePosition?.upper_bin ?? tracked?.bin_range?.max ?? 887272;
       const closeOutput = "allToken1";
 
-      const order = await agentMeridianJson("/execution/zap-out/order", {
+      const order = await agentEnchiridionJson("/execution/zap-out/order", {
         method: "POST",
-        headers: getAgentMeridianHeaders({ json: true }),
+        headers: getAgentEnchiridionHeaders({ json: true }),
         body: JSON.stringify({
           agentId: getAgentIdForRequests(),
           idempotencyKey: `close:${position_address}:10000`,
@@ -1440,9 +1440,9 @@ export async function closePosition({ position_address, reason }) {
       });
 
       relaySubmitted = true;
-      const submit = await agentMeridianJson("/execution/zap-out/submit", {
+      const submit = await agentEnchiridionJson("/execution/zap-out/submit", {
         method: "POST",
-        headers: getAgentMeridianHeaders({ json: true }),
+        headers: getAgentEnchiridionHeaders({ json: true }),
         body: JSON.stringify({
           requestId: order.requestId,
           lastValidBlockHeight: order?.order?.lastValidBlockHeight,
