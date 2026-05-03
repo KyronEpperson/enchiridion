@@ -168,6 +168,17 @@ export function recordPoolDeploy(poolAddress, deployData) {
     log("pool-memory", `Cooldown set for ${entry.name} until ${cooldownUntil} (low yield close)`);
   }
 
+  // Set cooldown after pump-above-range exits — avoid re-entering at the pumped price
+  const pumpCooldownHours = Number(config.management.pumpExitCooldownHours ?? 1);
+  if (pumpCooldownHours > 0 && String(deploy.close_reason || "").toLowerCase().includes("pumped far above range")) {
+    const poolCooldownUntil = setPoolCooldown(entry, pumpCooldownHours, "pump exit");
+    const mintCooldownUntil = setBaseMintCooldown(db, entry.base_mint, pumpCooldownHours, "pump exit");
+    log("pool-memory", `Cooldown set for ${entry.name} until ${poolCooldownUntil} (pump exit — avoid buying the top)`);
+    if (entry.base_mint && mintCooldownUntil) {
+      log("pool-memory", `Base mint cooldown set for ${entry.base_mint.slice(0, 8)} until ${mintCooldownUntil} (pump exit)`);
+    }
+  }
+
   const oorTriggerCount = config.management.oorCooldownTriggerCount ?? 3;
   const oorCooldownHours = config.management.oorCooldownHours ?? 12;
   const recentDeploys = entry.deploys.slice(-oorTriggerCount);
