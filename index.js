@@ -785,7 +785,7 @@ async function shutdown(signal) {
   const positions = await getMyPositions();
   log("shutdown", `Open positions at shutdown: ${positions.total_positions}`);
   const now = new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  await sendMessage(`🔴 <b>Meridian offline</b> | ${now}\nOpen positions: ${positions.total_positions}`).catch(() => {});
+  await sendHTML(`🔴 <b>Enchiridion offline</b> | ${now}\nOpen positions: ${positions.total_positions}`).catch(() => {});
   process.exit(0);
 }
 
@@ -1922,7 +1922,7 @@ Focus on: hold duration, entry/exit timing, what win rates look like, whether sc
   maybeRunMissedBriefing().catch(() => { });
   startPolling(telegramHandler);
   const _startTime = new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  sendMessage(`🟢 <b>Meridian online</b> | ${_startTime}`).catch(() => {});
+  sendHTML(`🟢 <b>Enchiridion online</b> | ${_startTime}`).catch(() => {});
   (async () => {
     try {
       const startupStep3 = process.env.DRY_RUN === "true"
