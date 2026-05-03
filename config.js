@@ -4,8 +4,8 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const USER_CONFIG_PATH = path.join(__dirname, "user-config.json");
-const DEFAULT_HIVEMIND_URL = "https://api.agentenchiridion.xyz";
-const DEFAULT_AGENT_ENCHIRIDION_API_URL = "https://api.agentenchiridion.xyz/api";
+const DEFAULT_HIVEMIND_URL = "https://api.agentmeridian.xyz";
+const DEFAULT_AGENT_ENCHIRIDION_API_URL = "https://api.agentmeridian.xyz/api";
 const DEFAULT_AGENT_ENCHIRIDION_PUBLIC_KEY = "bWVyaWRpYW4taXMtdGhlLWJlc3QtYWdlbnRz";
 const DEFAULT_HIVEMIND_API_KEY = DEFAULT_AGENT_ENCHIRIDION_PUBLIC_KEY;
 

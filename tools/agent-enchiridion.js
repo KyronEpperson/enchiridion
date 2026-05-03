@@ -1,7 +1,7 @@
 import { config } from "../config.js";
 
 export function getAgentEnchiridionBase() {
-  return String(config.api.url || "https://api.agentenchiridion.xyz/api").replace(/\/+$/, "");
+  return String(config.api.url || "https://api.agentmeridian.xyz/api").replace(/\/+$/, "");
 }
 
 export function getAgentEnchiridionHeaders({ json = false } = {}) {
