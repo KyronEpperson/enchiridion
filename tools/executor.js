@@ -530,7 +530,7 @@ export async function executeTool(name, args) {
           closeBalances._dailyWinsPnl = daily.wins_pnl ?? 0;
           closeBalances._dailyLossesPnl = daily.losses_pnl ?? 0;
           const openPositions = await getMyPositions({ force: true }).catch(() => null);
-          closeBalances._openPositionsUsd = (openPositions ?? []).reduce((sum, p) => sum + (p.total_value_usd ?? 0), 0);
+          closeBalances._openPositionsUsd = (openPositions?.positions ?? []).reduce((sum, p) => sum + (p.total_value_usd ?? 0), 0);
         }
         notifyClose({ pair: result.pool_name || args.position_address?.slice(0, 8), pnlUsd: result.pnl_usd ?? 0, pnlPct: result.pnl_pct ?? 0, feesUsd: result.fees_usd ?? 0, minutesHeld: result.minutes_held ?? 0, closeReason: result.close_reason ?? args.reason ?? "agent decision", dailyPnlUsd: daily.pnl_usd, dailyFeesUsd: daily.fees_usd, dailyCloses: daily.closes, balances: closeBalances }).catch(() => {});
         // Note low-yield closes in pool memory so screener avoids redeploying
