@@ -13,7 +13,6 @@ import BN from "bn.js";
 import bs58 from "bs58";
 import { config, computeDeployAmount, MIN_SAFE_BINS_BELOW } from "../config.js";
 import { log } from "../logger.js";
-import { handlePostClose } from "../savings.js";
 import {
   trackPosition,
   markOutOfRange,
@@ -1850,8 +1849,6 @@ export async function closePosition({ position_address, reason }) {
         minutes_held: minutesHeld,
         close_reason: reason || "agent decision",
       });
-
-      await handlePostClose({ pnl_usd: pnlUsd, position: position_address });
 
       appendDecision({
         type: "close",

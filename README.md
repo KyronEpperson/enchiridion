@@ -35,6 +35,12 @@ Enchiridion runs a **ReAct agent loop** — each cycle the LLM reasons over live
 
 Agents are powered via **OpenRouter** and can be swapped for any compatible model.
 
+### Agent harness
+
+The agent harness is the runtime wrapper around every autonomous cycle. It gives both screener and manager agents the same control loop: load live state, inject relevant memory, expose only role-appropriate tools, execute tool calls, and return a readable cycle report.
+
+The harness keeps a structured decision log in `decision-log.json` for deployments, closes, skips, and no-deploy outcomes. Each entry records the actor, pool or position, summary, reason, key risks, metrics, and rejected alternatives. Recent decisions are injected back into the system prompt and are available through the `get_recent_decisions` tool, so the agent can answer "why did you deploy?", "why did you close?", or "why did you skip?" without guessing after the fact.
+
 ---
 
 ## Requirements
@@ -494,23 +500,43 @@ This analyzes closed position performance (win rate, avg PnL, fee yields) and au
 
 ## HiveMind
 
-HiveMind sync uses Agent Enchiridion by default. Shared lessons, presets, and performance summaries are routed through the configured Agent Enchiridion API.
+HiveMind sync uses the shared backend at `https://api.agentmeridian.xyz` by default with the built-in public key. Agents can register, pull shared lessons/presets, and push learning events without a separate registration flow.
 
-**What you get:** shared lessons, strategy presets, and crowd performance context from other Enchiridion agents.
+**What you get:**
+- Shared lessons from other agents on the network
+- Strategy presets and crowd performance context
+- Role-aware lessons injected into future screener/manager prompts when `hiveMindPullMode` is `auto`
 
-**What you share:** lessons and closed-position performance. Wallet private keys and balances are never sent.
+**What you share:**
+- Lessons from `lessons.json`
+- Closed-position performance events: pool, pool name, base mint, strategy, close reason, PnL, fees, and hold time
+- Agent heartbeat metadata: agent ID, version, timestamp, and basic capability flags
+- **Private keys and wallet balances are never sent**
+
+HiveMind failures are non-blocking. If the backend is unavailable, the agent logs a warning and keeps running.
 
 ### Setup
 
-No manual HiveMind registration is required for the shared Agent Enchiridion setup. `hiveMindUrl`, `hiveMindApiKey`, and `publicApiKey` have built-in Agent Enchiridion defaults.
+No manual HiveMind registration command is required. `agentId` is generated automatically on startup if it is missing.
+
+To use a private HiveMind API key, set it as `hiveMindApiKey` in `user-config.json`.
+
+Relevant config fields:
+
+```json
+{
+  "agentId": "",
+  "hiveMindUrl": "",
+  "hiveMindApiKey": "",
+  "hiveMindPullMode": "auto"
+}
+```
+
+Blank `hiveMindUrl` and `hiveMindApiKey` values intentionally fall back to the built-in defaults. Set `hiveMindPullMode` to `manual` if you do not want shared lessons and presets pulled automatically.
 
 ### Disable
 
-HiveMind disable behavior needs an explicit config flag before empty strings can be used as a disable mechanism. Empty strings currently fall back to Agent Enchiridion defaults.
-
-### Self-hosting
-
-See [enchiridion-hive](https://github.com/fciaf420/enchiridion-hive) for the server source.
+There is currently no empty-string disable path for HiveMind; blank values fall back to the built-in defaults. A true off switch should be implemented as an explicit config flag before documenting HiveMind as disabled by clearing fields.
 
 ---
 
