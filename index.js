@@ -50,7 +50,6 @@ if (isMain) {
 }
 
 const TP_PCT = config.management.takeProfitPct;
-const TP_USD = config.management.takeProfitUsd ?? 5;   // close if up $5
 const DEPLOY = config.management.deployAmountSol;
 
 // ═══════════════════════════════════════════
@@ -889,9 +888,6 @@ function getDeterministicCloseRule(position, managementConfig) {
   }
   if (!pnlSuspect && position.pnl_pct != null && position.pnl_pct >= managementConfig.takeProfitPct) {
     return { action: "CLOSE", rule: 2, reason: "take profit" };
-  }
-  if (!pnlSuspect && position.pnl_usd != null && position.pnl_usd >= TP_USD) {
-    return { action: "CLOSE", rule: 2, reason: `take profit $${position.pnl_usd.toFixed(2)} >= $${TP_USD}` };
   }
   if (
     position.active_bin != null &&
