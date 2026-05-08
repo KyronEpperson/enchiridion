@@ -26,6 +26,7 @@ import {
   createLiveMessage,
 } from "./telegram.js";
 import { generateBriefing } from "./briefing.js";
+import { runDailyUpstreamCheck, checkUpstream, formatDigest } from "./upstream-watch.js";
 import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, setPositionInstruction, updatePnlAndCheckExits, queuePeakConfirmation, resolvePendingPeak, queueTrailingDropConfirmation, resolvePendingTrailingDrop, getTodayPnl } from "./state.js";
 import { getActiveStrategy } from "./strategy-library.js";
 import { recordPositionSnapshot, recallForPool, addPoolNote } from "./pool-memory.js";
@@ -763,6 +764,11 @@ Summarize the current portfolio health, total fees earned, and performance of al
     }
   });
 
+  // Daily upstream watch at 8:55 AM EDT (12:55 UTC) — 5m before briefing
+  const upstreamTask = cron.schedule(`55 12 * * *`, async () => {
+    await runDailyUpstreamCheck();
+  }, { timezone: 'UTC' });
+
   // Daily Briefing at 9:00 AM EDT (13:00 UTC)
   const briefingTask = cron.schedule(`0 13 * * *`, async () => {
     await runBriefing();
@@ -827,7 +833,7 @@ Summarize the current portfolio health, total fees earned, and performance of al
     }
   }, 30_000);
 
-  _cronTasks = [mgmtTask, screenTask, healthTask, positionUpdateTask, briefingTask, briefingWatchdog];
+  _cronTasks = [mgmtTask, screenTask, healthTask, positionUpdateTask, upstreamTask, briefingTask, briefingWatchdog];
   // Store interval ref so stopCronJobs can clear it
   _cronTasks._pnlPollInterval = pnlPollInterval;
   log("cron", `Cycles started — management every ${config.schedule.managementIntervalMin}m, screening every ${config.schedule.screeningIntervalMin}m`);
@@ -1259,6 +1265,7 @@ function formatHelpText() {
     "/whitelist remove <pool> — remove pool from whitelist",
     "/wdeploy <pool> — whitelist + deploy in one command",
     "/briefing — morning briefing",
+    "/upstream — check upstream for new yunus commits",
     "/hive — HiveMind sync status",
     "/hive pull — manual HiveMind pull now",
     "/pause — stop cron cycles",
@@ -1392,6 +1399,20 @@ async function telegramHandler(msg) {
     try {
       const briefing = await generateBriefing();
       await sendHTML(briefing);
+    } catch (e) {
+      await sendMessage(`Error: ${e.message}`).catch(() => {});
+    }
+    return;
+  }
+
+  if (text === "/upstream") {
+    try {
+      const result = await checkUpstream();
+      if (!result.ok) {
+        await sendMessage(`Upstream check failed: ${result.error}`).catch(() => {});
+        return;
+      }
+      await sendHTML(formatDigest(result.commits));
     } catch (e) {
       await sendMessage(`Error: ${e.message}`).catch(() => {});
     }
