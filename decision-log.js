@@ -1,5 +1,6 @@
 import fs from "fs";
 import { log } from "./logger.js";
+import { writeJsonAtomic } from "./atomic-json.js";
 
 const DECISION_LOG_FILE = "./decision-log.json";
 const MAX_DECISIONS = 100;
@@ -17,10 +18,7 @@ function load() {
 }
 
 function save(data) {
-  const json = JSON.stringify(data, null, 2);
-  const tmp = DECISION_LOG_FILE + ".tmp";
-  fs.writeFileSync(tmp, json);
-  fs.renameSync(tmp, DECISION_LOG_FILE);
+  writeJsonAtomic(DECISION_LOG_FILE, data);
 }
 
 function sanitize(value, maxLen = 280) {

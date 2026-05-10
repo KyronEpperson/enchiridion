@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { writeJsonAtomic } from "./atomic-json.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const USER_CONFIG_PATH = path.join(__dirname, "user-config.json");
@@ -364,7 +365,7 @@ export function savePoolWhitelist(whitelist) {
   if (!fs.existsSync(USER_CONFIG_PATH)) return;
   const raw = JSON.parse(fs.readFileSync(USER_CONFIG_PATH, "utf8"));
   raw.poolWhitelist = whitelist;
-  fs.writeFileSync(USER_CONFIG_PATH, JSON.stringify(raw, null, 2));
+  writeJsonAtomic(USER_CONFIG_PATH, raw);
   config.screening.poolWhitelist = whitelist;
 }
 

@@ -8,6 +8,7 @@
 
 import fs from "fs";
 import { log } from "./logger.js";
+import { writeJsonAtomic } from "./atomic-json.js";
 
 const STRATEGY_FILE = "./strategy-library.json";
 
@@ -21,7 +22,7 @@ function load() {
 }
 
 function save(data) {
-  fs.writeFileSync(STRATEGY_FILE, JSON.stringify(data, null, 2));
+  writeJsonAtomic(STRATEGY_FILE, data);
 }
 
 // ─── Default Strategies ─────────────────────────────────────────

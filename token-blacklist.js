@@ -7,6 +7,7 @@
 
 import fs from "fs";
 import { log } from "./logger.js";
+import { writeJsonAtomic } from "./atomic-json.js";
 
 const BLACKLIST_FILE = "./token-blacklist.json";
 
@@ -21,7 +22,7 @@ function load() {
 }
 
 function save(data) {
-  fs.writeFileSync(BLACKLIST_FILE, JSON.stringify(data, null, 2));
+  writeJsonAtomic(BLACKLIST_FILE, data);
 }
 
 // ─── Check ─────────────────────────────────────────────────────

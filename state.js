@@ -10,6 +10,7 @@
 
 import fs from "fs";
 import { log } from "./logger.js";
+import { writeJsonAtomic } from "./atomic-json.js";
 
 const STATE_FILE = "./state.json";
 
@@ -42,10 +43,7 @@ function load() {
 function save(state) {
   try {
     state.lastUpdated = new Date().toISOString();
-    const json = JSON.stringify(state, null, 2);
-    const tmp = STATE_FILE + ".tmp";
-    fs.writeFileSync(tmp, json);
-    fs.renameSync(tmp, STATE_FILE);
+    writeJsonAtomic(STATE_FILE, state);
   } catch (err) {
     log("state_error", `Failed to write state.json: ${err.message}`);
   }

@@ -8,6 +8,7 @@
 
 import fs from "fs";
 import { log } from "./logger.js";
+import { writeJsonAtomic } from "./atomic-json.js";
 
 const BLOCKLIST_FILE = "./dev-blocklist.json";
 
@@ -22,7 +23,7 @@ function load() {
 }
 
 function save(data) {
-  fs.writeFileSync(BLOCKLIST_FILE, JSON.stringify(data, null, 2));
+  writeJsonAtomic(BLOCKLIST_FILE, data);
 }
 
 export function isDevBlocked(devWallet) {

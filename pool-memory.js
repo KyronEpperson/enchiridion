@@ -8,6 +8,7 @@
 import fs from "fs";
 import { log } from "./logger.js";
 import { config } from "./config.js";
+import { writeJsonAtomic } from "./atomic-json.js";
 
 const POOL_MEMORY_FILE = "./pool-memory.json";
 const MAX_NOTE_LENGTH = 280;
@@ -33,10 +34,7 @@ function load() {
 }
 
 function save(data) {
-  const json = JSON.stringify(data, null, 2);
-  const tmp = POOL_MEMORY_FILE + ".tmp";
-  fs.writeFileSync(tmp, json);
-  fs.renameSync(tmp, POOL_MEMORY_FILE);
+  writeJsonAtomic(POOL_MEMORY_FILE, data);
 }
 
 function isOorCloseReason(reason) {
