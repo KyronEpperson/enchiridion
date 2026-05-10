@@ -1,16 +1,17 @@
 #!/bin/bash
-# Safe restart — waits until no open positions before restarting Meridian.
-# Use this instead of `systemctl restart meridian` when making code/config changes.
+# Safe restart — waits until no open positions before restarting Enchiridion.
+# Use this instead of `pm2 restart meridian` when making code/config changes.
 
-STATE="/home/kii/ai-studio/agents/meridian/state.json"
+STATE="/home/kii/ai-studio/agents/enchiridion/state.json"
+PM2_APP="meridian"
 MAX_WAIT=3600  # give up after 1 hour
 waited=0
 
-echo "Checking for open positions before restarting Meridian..."
+echo "Checking for open positions before restarting Enchiridion..."
 
 while true; do
     positions=$(python3 -c "
-import json, sys
+import json
 try:
     s = json.load(open('$STATE'))
     print(len(s.get('positions', {})))
@@ -19,10 +20,10 @@ except:
 ")
 
     if [ "$positions" -eq 0 ]; then
-        echo "No open positions. Restarting Meridian..."
-        sudo systemctl restart meridian
+        echo "No open positions. Restarting Enchiridion..."
+        pm2 restart "$PM2_APP"
         echo "Done. Status:"
-        sudo systemctl status meridian --no-pager -l | tail -5
+        pm2 list | grep "$PM2_APP" || true
         exit 0
     fi
 
@@ -32,7 +33,7 @@ except:
 
     if [ "$waited" -ge "$MAX_WAIT" ]; then
         echo "Timed out after ${MAX_WAIT}s. Positions still open. Restart cancelled."
-        echo "Force restart with: sudo systemctl restart meridian"
+        echo "Force restart with: pm2 restart $PM2_APP"
         exit 1
     fi
 done
