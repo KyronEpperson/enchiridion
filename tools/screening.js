@@ -386,6 +386,10 @@ export async function discoverPools({
   const res = await fetch(url, {
     headers: useServerDiscovery ? getAgentEnchiridionHeaders() : {},
   });
+  if (!res.ok) throw new Error(`pool discovery ${res.status}`);
+  const data = await res.json();
+
+  let rawPools = Array.isArray(data.data) ? data.data : [];
 
   if (config.screening.useDiscordSignals) {
     const signalCandidates = await fetchDiscordSignalCandidates().catch((error) => {
@@ -431,50 +435,6 @@ export async function discoverPools({
 
   rawPools = await applyVolatilityTimeframe(rawPools, s.timeframe);
   await enrichDiscordSignalLaunchpads(rawPools);
-
-  let rawPools = Array.isArray(data.data) ? data.data : [];
-
-  if (config.screening.useDiscordSignals) {
-    const signalCandidates = await fetchDiscordSignalCandidates().catch((error) => {
-      log("screening", `Discord signal fetch failed: ${error.message}`);
-      return [];
-    });
-    const signalPools = signalCandidates
-      .map((candidate) => {
-        const discoveryPool = candidate.discovery_pool;
-        if (!discoveryPool?.pool_address) return null;
-        return {
-          ...discoveryPool,
-          discord_signal: true,
-          discord_signal_count: candidate.source_count || 1,
-          discord_signal_seen_count: candidate.seen_count || 1,
-          discord_signal_first_seen_at: candidate.first_seen_at || null,
-          discord_signal_last_seen_at: candidate.last_seen_at || null,
-        };
-      })
-      .filter(Boolean);
-
-    if (config.screening.discordSignalMode === "only") {
-      rawPools = signalPools;
-    } else if (signalPools.length > 0) {
-      const byPool = new Map(rawPools.map((pool) => [pool.pool_address, pool]));
-      for (const signalPool of signalPools) {
-        if (byPool.has(signalPool.pool_address)) {
-          byPool.set(signalPool.pool_address, {
-            ...byPool.get(signalPool.pool_address),
-            discord_signal: true,
-            discord_signal_count: signalPool.discord_signal_count,
-            discord_signal_seen_count: signalPool.discord_signal_seen_count,
-            discord_signal_first_seen_at: signalPool.discord_signal_first_seen_at,
-            discord_signal_last_seen_at: signalPool.discord_signal_last_seen_at,
-          });
-        } else {
-          byPool.set(signalPool.pool_address, signalPool);
-        }
-      }
-      rawPools = Array.from(byPool.values());
-    }
-  }
 
   const filteredExamples = [];
   const thresholdedRawPools = rawPools.filter((pool) => {
