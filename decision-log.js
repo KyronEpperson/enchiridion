@@ -17,7 +17,10 @@ function load() {
 }
 
 function save(data) {
-  fs.writeFileSync(DECISION_LOG_FILE, JSON.stringify(data, null, 2));
+  const json = JSON.stringify(data, null, 2);
+  const tmp = DECISION_LOG_FILE + ".tmp";
+  fs.writeFileSync(tmp, json);
+  fs.renameSync(tmp, DECISION_LOG_FILE);
 }
 
 function sanitize(value, maxLen = 280) {

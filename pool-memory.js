@@ -33,7 +33,10 @@ function load() {
 }
 
 function save(data) {
-  fs.writeFileSync(POOL_MEMORY_FILE, JSON.stringify(data, null, 2));
+  const json = JSON.stringify(data, null, 2);
+  const tmp = POOL_MEMORY_FILE + ".tmp";
+  fs.writeFileSync(tmp, json);
+  fs.renameSync(tmp, POOL_MEMORY_FILE);
 }
 
 function isOorCloseReason(reason) {
