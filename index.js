@@ -192,10 +192,18 @@ async function maybeRunMissedBriefing() {
   await runBriefing();
 }
 
+let _cronJobsActive = false;
+
 function stopCronJobs() {
-  for (const task of _cronTasks) task.stop();
+  for (const task of _cronTasks) {
+    try { task.stop(); } catch { /* ignore */ }
+    if (typeof task.destroy === "function") {
+      try { task.destroy(); } catch { /* ignore */ }
+    }
+  }
   if (_cronTasks._pnlPollInterval) clearInterval(_cronTasks._pnlPollInterval);
   _cronTasks = [];
+  _cronJobsActive = false;
 }
 
 export async function runManagementCycle({ silent = false } = {}) {
@@ -442,7 +450,10 @@ export async function runScreeningCycle({ silent = false } = {}) {
       : `No active strategy — use default bid_ask, bins_above: 0, SOL only.`;
 
     // Fetch top candidates, then recon each sequentially with a small delay to avoid 429s
-    const topCandidates = await getTopCandidates({ limit: 10 }).catch(() => null);
+    const topCandidates = await getTopCandidates({ limit: 10 }).catch((error) => {
+      log("screening_error", `getTopCandidates failed: ${error.message}`);
+      return null;
+    });
     const candidates = (topCandidates?.candidates || topCandidates?.pools || []).slice(0, 10);
     const earlyFilteredExamples = topCandidates?.filtered_examples || [];
 
@@ -726,7 +737,11 @@ IMPORTANT:
 }
 
 export function startCronJobs() {
+  if (_cronJobsActive) {
+    log("cron", `startCronJobs called while ${_cronTasks.length} task(s) already active — stopping prior tasks before re-registering`);
+  }
   stopCronJobs(); // stop any running tasks before (re)starting
+  _cronJobsActive = true;
 
   const mgmtTask = cron.schedule(`*/${Math.max(1, config.schedule.managementIntervalMin)} * * * *`, async () => {
     if (_managementBusy) return;
@@ -2097,6 +2112,7 @@ Focus on: hold duration, entry/exit timing, what win rates look like, whether sc
 } else if (isMain) {
   // Non-TTY: start immediately
   log("startup", "Non-TTY mode — starting cron cycles immediately.");
+  cronStarted = true;
   startCronJobs();
   maybeRunMissedBriefing().catch(() => { });
   startPolling(telegramHandler);
