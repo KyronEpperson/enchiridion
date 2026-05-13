@@ -110,6 +110,7 @@ export const config = {
     minTokenAgeHours:   u.minTokenAgeHours   ?? null, // null = no minimum
     maxTokenAgeHours:   u.maxTokenAgeHours   ?? null, // null = no maximum
     athFilterPct:       u.athFilterPct       ?? null, // e.g. -20 = only deploy if price is >= 20% below ATH
+    meteoraDirect:      u.meteoraDirect      ?? false, // true = bypass Agent Meridian proxy, hit pool-discovery-api.datapi.meteora.ag directly
   },
 
   // ─── GMGN Token-First Screening ──────────

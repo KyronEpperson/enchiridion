@@ -370,7 +370,7 @@ export async function discoverPools({
       : null,
   ].filter(Boolean).join("&&");
 
-  const useServerDiscovery = !!config.api.publicApiKey;
+  const useServerDiscovery = !!config.api.publicApiKey && !config.screening.meteoraDirect;
   const url = useServerDiscovery
     ? `${getAgentEnchiridionBase()}/discovery/pools?` +
       `page_size=${page_size}` +
@@ -759,7 +759,7 @@ export async function getTopCandidates({ limit = 10 } = {}) {
  * Returns the full unfiltered API object (all fields, not condensed).
  */
 export async function getPoolDetail({ pool_address, timeframe = "5m" }) {
-  const useServerDiscovery = !!config.api.publicApiKey;
+  const useServerDiscovery = !!config.api.publicApiKey && !config.screening.meteoraDirect;
   const url = useServerDiscovery
     ? `${getAgentEnchiridionBase()}/discovery/pools/${pool_address}?timeframe=${encodeURIComponent(timeframe)}`
     : `${POOL_DISCOVERY_BASE}/pools?` +
