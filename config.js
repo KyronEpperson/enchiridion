@@ -185,7 +185,7 @@ export const config = {
     repeatDeployCooldownScope: u.repeatDeployCooldownScope ?? "token", // pool | token | both
     repeatDeployCooldownMinFeeEarnedPct: u.repeatDeployCooldownMinFeeEarnedPct ?? u.repeatDeployCooldownMinFeeYieldPct ?? 0,
     minVolumeToRebalance:  u.minVolumeToRebalance  ?? 1000,
-    stopLossPct:           u.stopLossPct           ?? u.emergencyPriceDropPct ?? -50,
+    stopLossPct:           u.stopLossPct           ?? u.emergencyPriceDropPct ?? -20,
     takeProfitPct:         u.takeProfitPct         ?? u.takeProfitFeePct ?? 5,
     minFeePerTvl24h:       u.minFeePerTvl24h       ?? 7,
     minAgeBeforeYieldCheck: u.minAgeBeforeYieldCheck ?? 60, // minutes before low yield can trigger close
@@ -196,7 +196,12 @@ export const config = {
     // Trailing take-profit
     trailingTakeProfit:    u.trailingTakeProfit    ?? true,
     trailingTriggerPct:    u.trailingTriggerPct    ?? 3,    // activate trailing at X% PnL
-    trailingDropPct:       u.trailingDropPct       ?? 1.5,  // close when drops X% from peak
+    trailingDropPct:       u.trailingDropPct       ?? 1.5,  // base drop for low peaks; scales up via requiredTrailingDrop()
+    peakFloorMinPeak:      u.peakFloorMinPeak      ?? 20,   // engage ratchet floor once peak PnL >= this
+    peakFloorRatio:        u.peakFloorRatio        ?? 0.5,  // never let PnL fall below this fraction of peak
+    hotPeakThreshold:      u.hotPeakThreshold      ?? 10,   // peak PnL >= this marks a position as "hot" for fast polling
+    hotPollSeconds:        u.hotPollSeconds        ?? 5,    // poll cadence while any position is hot
+    coldPollSeconds:       u.coldPollSeconds       ?? 30,   // poll cadence when nothing is hot
     pnlSanityMaxDiffPct:   u.pnlSanityMaxDiffPct   ?? 5,    // max allowed diff between reported and derived pnl % before ignoring a tick
     // SOL mode — positions, PnL, and balances reported in SOL instead of USD
     solMode:               u.solMode               ?? false,

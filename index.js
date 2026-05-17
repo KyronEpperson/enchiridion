@@ -201,7 +201,10 @@ function stopCronJobs() {
       try { task.destroy(); } catch { /* ignore */ }
     }
   }
-  if (_cronTasks._pnlPollInterval) clearInterval(_cronTasks._pnlPollInterval);
+  if (_cronTasks._pnlPollTimer) {
+    const timer = _cronTasks._pnlPollTimer();
+    if (timer) clearTimeout(timer);
+  }
   _cronTasks = [];
   _cronJobsActive = false;
 }
@@ -795,15 +798,30 @@ Summarize the current portfolio health, total fees earned, and performance of al
     await maybeRunMissedBriefing();
   }, { timezone: 'UTC' });
 
-  // Lightweight 30s PnL poller — updates trailing TP state between management cycles, no LLM
+  // Lightweight PnL poller — dynamic cadence: fast (5s) when any position is "hot" (high peak PnL),
+  // slow (30s) otherwise. Updates trailing TP / peak-floor state between management cycles, no LLM.
   let _pnlPollBusy = false;
-  const pnlPollInterval = setInterval(async () => {
-    if (_managementBusy || _screeningBusy || _pnlPollBusy) return;
+  let _pnlPollTimer = null;
+  const hotPollMs = (config.management.hotPollSeconds ?? 5) * 1000;
+  const coldPollMs = (config.management.coldPollSeconds ?? 30) * 1000;
+  const hotPeakThreshold = config.management.hotPeakThreshold ?? 10;
+  let _lastPollWasHot = false;
+  const schedulePnlPoll = (delay) => {
+    _pnlPollTimer = setTimeout(runPnlPoll, delay);
+  };
+  async function runPnlPoll() {
+    if (_managementBusy || _screeningBusy || _pnlPollBusy) {
+      schedulePnlPoll(_lastPollWasHot ? hotPollMs : coldPollMs);
+      return;
+    }
     _pnlPollBusy = true;
+    let sawHot = false;
     try {
       const result = await getMyPositions({ force: true, silent: true }).catch(() => null);
       if (!result?.positions?.length) return;
       for (const p of result.positions) {
+        const tracked = getTrackedPosition(p.position);
+        if ((tracked?.peak_pnl_pct ?? 0) >= hotPeakThreshold || tracked?.trailing_active) sawHot = true;
         if (
           !p.pnl_pct_suspicious &&
           queuePeakConfirmation(p.position, p.pnl_pct, { immediate: !shouldUsePnlRecheck() }) &&
@@ -846,12 +864,15 @@ Summarize the current portfolio health, total fees earned, and performance of al
       }
     } finally {
       _pnlPollBusy = false;
+      _lastPollWasHot = sawHot;
+      schedulePnlPoll(sawHot ? hotPollMs : coldPollMs);
     }
-  }, 30_000);
+  }
+  schedulePnlPoll(coldPollMs);
 
   _cronTasks = [mgmtTask, screenTask, healthTask, positionUpdateTask, upstreamTask, briefingTask, briefingWatchdog];
-  // Store interval ref so stopCronJobs can clear it
-  _cronTasks._pnlPollInterval = pnlPollInterval;
+  // Store timer ref so stopCronJobs can clear it
+  _cronTasks._pnlPollTimer = () => _pnlPollTimer;
   log("cron", `Cycles started — management every ${config.schedule.managementIntervalMin}m, screening every ${config.schedule.screeningIntervalMin}m`);
 }
 

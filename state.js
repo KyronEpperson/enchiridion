@@ -17,6 +17,16 @@ const STATE_FILE = "./state.json";
 const MAX_RECENT_EVENTS = 20;
 const MAX_INSTRUCTION_LENGTH = 280;
 
+// Peak-scaled trailing drop: larger peaks demand tighter give-back to fire exit.
+// Returns the minimum drop (in percentage points) from peak that should trigger trailing TP.
+export function requiredTrailingDrop(peakPnlPct, baseDropPct = 1.5) {
+  const peak = Number.isFinite(peakPnlPct) ? peakPnlPct : 0;
+  if (peak >= 50) return Math.max(peak * 0.20, 8);
+  if (peak >= 20) return Math.max(peak * 0.30, 5);
+  if (peak >= 10) return 4;
+  return baseDropPct;
+}
+
 function sanitizeStoredText(text, maxLen = MAX_INSTRUCTION_LENGTH) {
   if (text == null) return null;
   const cleaned = String(text)
@@ -280,7 +290,8 @@ export function resolvePendingPeak(position_address, currentPnlPct, toleranceRat
 export function queueTrailingDropConfirmation(position_address, peakPnlPct, currentPnlPct, trailingDropPct) {
   if (peakPnlPct == null || currentPnlPct == null || trailingDropPct == null) return false;
   const dropFromPeak = peakPnlPct - currentPnlPct;
-  if (dropFromPeak < trailingDropPct) return false;
+  const requiredDrop = requiredTrailingDrop(peakPnlPct, trailingDropPct);
+  if (dropFromPeak < requiredDrop) return false;
 
   const state = load();
   const pos = state.positions[position_address];
@@ -318,11 +329,12 @@ export function resolvePendingTrailingDrop(position_address, currentPnlPct, trai
   pos.pending_trailing_drop_pct = null;
   pos.pending_trailing_started_at = null;
 
+  const requiredDrop = requiredTrailingDrop(pendingPeak, trailingDropPct);
   const stillNearCrash = currentPnlPct != null && currentPnlPct <= pendingCurrent + tolerancePct;
-  const stillDroppedEnough = currentPnlPct != null && (pendingPeak - currentPnlPct) >= trailingDropPct;
+  const stillDroppedEnough = currentPnlPct != null && (pendingPeak - currentPnlPct) >= requiredDrop;
 
   if (stillNearCrash && stillDroppedEnough) {
-    const reason = `Trailing TP: peak ${pendingPeak.toFixed(2)}% → current ${currentPnlPct.toFixed(2)}% (dropped ${(pendingPeak - currentPnlPct).toFixed(2)}% >= ${trailingDropPct}%)`;
+    const reason = `Trailing TP: peak ${pendingPeak.toFixed(2)}% → current ${currentPnlPct.toFixed(2)}% (dropped ${(pendingPeak - currentPnlPct).toFixed(2)}% >= ${requiredDrop.toFixed(2)}%)`;
     pos.confirmed_trailing_exit_reason = reason;
     pos.confirmed_trailing_exit_until = new Date(Date.now() + 30_000).toISOString();
     save(state);
@@ -430,14 +442,35 @@ export function updatePnlAndCheckExits(position_address, positionData, mgmtConfi
     };
   }
 
+  // ── Peak-ratchet floor: safety net when trailing TP misses due to latency ──
+  // Once a position has seen a meaningful peak, never let PnL fall below a ratio of that peak.
+  const floorMinPeak = mgmtConfig.peakFloorMinPeak ?? 20;
+  const floorRatio = mgmtConfig.peakFloorRatio ?? 0.5;
+  if (
+    !pnl_pct_suspicious &&
+    currentPnlPct != null &&
+    (pos.peak_pnl_pct ?? 0) >= floorMinPeak
+  ) {
+    const floor = pos.peak_pnl_pct * floorRatio;
+    if (currentPnlPct <= floor) {
+      return {
+        action: "PEAK_FLOOR",
+        reason: `Peak floor: peak ${pos.peak_pnl_pct.toFixed(2)}% → current ${currentPnlPct.toFixed(2)}% breached ${(floorRatio * 100).toFixed(0)}% floor (${floor.toFixed(2)}%)`,
+      };
+    }
+  }
+
   // ── Trailing TP ────────────────────────────────────────────────
   if (!pnl_pct_suspicious && pos.trailing_active) {
     const dropFromPeak = pos.peak_pnl_pct - currentPnlPct;
-    if (dropFromPeak >= mgmtConfig.trailingDropPct) {
+    const requiredDrop = requiredTrailingDrop(pos.peak_pnl_pct, mgmtConfig.trailingDropPct);
+    if (dropFromPeak >= requiredDrop) {
+      // Fast-path: skip 15s confirmation when the give-back is severe on a high peak.
+      const severe = pos.peak_pnl_pct >= 20 && dropFromPeak >= 10;
       return {
         action: "TRAILING_TP",
-        reason: `Trailing TP: peak ${pos.peak_pnl_pct.toFixed(2)}% → current ${currentPnlPct.toFixed(2)}% (dropped ${dropFromPeak.toFixed(2)}% >= ${mgmtConfig.trailingDropPct}%)`,
-        needs_confirmation: true,
+        reason: `Trailing TP: peak ${pos.peak_pnl_pct.toFixed(2)}% → current ${currentPnlPct.toFixed(2)}% (dropped ${dropFromPeak.toFixed(2)}% >= ${requiredDrop.toFixed(2)}%)`,
+        needs_confirmation: !severe,
         peak_pnl_pct: pos.peak_pnl_pct,
         current_pnl_pct: currentPnlPct,
         drop_from_peak_pct: dropFromPeak,
