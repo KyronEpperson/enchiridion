@@ -88,6 +88,10 @@ Sets defined in `agent.js:6-7`. If you add a tool, also add it to the relevant s
 | positionSizePct | management | 0.35 |
 | minSolToOpen | management | 0.55 |
 | outOfRangeWaitMinutes | management | 30 |
+| maxUnderwaterMinutes | management | 120 |
+| underwaterThresholdPct | management | -5 |
+| downsideOorWaitMinutes | management | 10 |
+| feeCollapseFeePerTvl | management | 12 |
 | managementIntervalMin | schedule | 10 |
 | screeningIntervalMin | schedule | 30 |
 | managementModel / screeningModel / generalModel | llm | openrouter/healer-alpha |
@@ -102,6 +106,23 @@ Sets defined in `agent.js:6-7`. If you add a tool, also add it to the relevant s
 2. **Monitor**: management cron → `getMyPositions()` → `getPositionPnl()` → OOR detection → pool-memory snapshots
 3. **Close**: `close_position` → `recordPerformance()` in lessons.js → auto-swap base token to SOL → Telegram notify
 4. **Learn**: `evolveThresholds()` runs on performance data → updates config.screening → persists to user-config.json
+
+---
+
+## Deterministic Close Rules (MANAGER)
+
+Evaluated every management cycle before the LLM is consulted. Two layers:
+
+**`getDeterministicCloseRule()` (index.js)** — bin/fee based:
+- Rule 1/2 — stop loss (`stopLossPct`) / take profit (`takeProfitPct`)
+- Rule 3 — `pumped far above range` / `dumped far below range` (active_bin past range ± `outOfRangeBinsToClose`, instant)
+- Rule 4 — `OOR` (above range, after `outOfRangeWaitMinutes`) / `OOR below range (downside)` (below range, after `downsideOorWaitMinutes` — faster, a downside break bleeds)
+- Rule 5 — `low yield` (`fee_per_tvl_24h < minFeePerTvl24h`, age ≥ 60m)
+- Rule 6 — `fee collapse while underwater` (negative PnL + `fee_per_tvl_24h < feeCollapseFeePerTvl`, age ≥ `minAgeBeforeYieldCheck`)
+
+**`updatePnlAndCheckExits()` (state.js)** — PnL/peak based:
+- `STOP_LOSS`, `PEAK_FLOOR` (ratchet once peak ≥ `peakFloorMinPeak`), `TRAILING_TP`
+- `UNDERWATER_TIMEOUT` — PnL stuck ≤ `underwaterThresholdPct` for ≥ `maxUnderwaterMinutes`; `underwater_since` timestamp tracked on the position, cleared by any tick back above threshold
 
 ---
 

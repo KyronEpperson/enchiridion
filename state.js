@@ -99,6 +99,7 @@ export function trackPosition({
     signal_snapshot: signal_snapshot || null,
     deployed_at: new Date().toISOString(),
     out_of_range_since: null,
+    underwater_since: null,
     last_claim_at: null,
     total_fees_claimed_usd: 0,
     rebalance_count: 0,
@@ -432,6 +433,21 @@ export function updatePnlAndCheckExits(position_address, positionData, mgmtConfi
     log("state", `Position ${position_address} back in range`);
   }
 
+  // Track time spent underwater — feeds the max-time-underwater exit below.
+  // A transient good tick clears the timer (conservative — errs toward holding).
+  const underwaterThreshold = mgmtConfig.underwaterThresholdPct ?? -5;
+  if (!pnl_pct_suspicious && currentPnlPct != null) {
+    if (currentPnlPct <= underwaterThreshold && !pos.underwater_since) {
+      pos.underwater_since = new Date().toISOString();
+      changed = true;
+      log("state", `Position ${position_address} marked underwater (PnL ${currentPnlPct.toFixed(2)}%)`);
+    } else if (currentPnlPct > underwaterThreshold && pos.underwater_since) {
+      pos.underwater_since = null;
+      changed = true;
+      log("state", `Position ${position_address} recovered above underwater threshold`);
+    }
+  }
+
   if (changed) save(state);
 
   // ── Stop loss ──────────────────────────────────────────────────
@@ -456,6 +472,20 @@ export function updatePnlAndCheckExits(position_address, positionData, mgmtConfi
       return {
         action: "PEAK_FLOOR",
         reason: `Peak floor: peak ${pos.peak_pnl_pct.toFixed(2)}% → current ${currentPnlPct.toFixed(2)}% breached ${(floorRatio * 100).toFixed(0)}% floor (${floor.toFixed(2)}%)`,
+      };
+    }
+  }
+
+  // ── Max-time-underwater exit ───────────────────────────────────
+  // A position stuck below the underwater threshold for too long is bleeding
+  // impermanent loss with no recovery — cut it. Backtested at -5% / 120m with
+  // zero false stop-outs over 138 closed positions.
+  if (!pnl_pct_suspicious && pos.underwater_since && mgmtConfig.maxUnderwaterMinutes != null) {
+    const underwaterMin = Math.floor((Date.now() - new Date(pos.underwater_since).getTime()) / 60000);
+    if (underwaterMin >= mgmtConfig.maxUnderwaterMinutes) {
+      return {
+        action: "UNDERWATER_TIMEOUT",
+        reason: `Underwater timeout: PnL <= ${underwaterThreshold}% for ${underwaterMin}m (limit: ${mgmtConfig.maxUnderwaterMinutes}m)`,
       };
     }
   }

@@ -189,6 +189,11 @@ export const config = {
     takeProfitPct:         u.takeProfitPct         ?? u.takeProfitFeePct ?? 5,
     minFeePerTvl24h:       u.minFeePerTvl24h       ?? 7,
     minAgeBeforeYieldCheck: u.minAgeBeforeYieldCheck ?? 60, // minutes before low yield can trigger close
+    // Tail-loss exits — see CLAUDE.md "Deterministic Close Rules"
+    maxUnderwaterMinutes:   u.maxUnderwaterMinutes   ?? 120, // close if PnL stuck below threshold this long
+    underwaterThresholdPct: u.underwaterThresholdPct ?? -5,  // PnL% that counts as "underwater"
+    downsideOorWaitMinutes: u.downsideOorWaitMinutes ?? 10,  // OOR-below-range wait before close (vs outOfRangeWaitMinutes for upside)
+    feeCollapseFeePerTvl:   u.feeCollapseFeePerTvl   ?? 12,  // close if underwater and fee/TVL below this
     minSolToOpen:          u.minSolToOpen          ?? 0.55,
     deployAmountSol:       u.deployAmountSol       ?? 0.5,
     gasReserve:            u.gasReserve            ?? 0.2,

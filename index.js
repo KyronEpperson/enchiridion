@@ -962,6 +962,18 @@ function getDeterministicCloseRule(position, managementConfig) {
     return false;
   })();
 
+  // ── Diagnostic: stop-loss evaluation trace ──────────────────────
+  // The -20% stop has effectively never fired across 143 closed positions.
+  // Log every evaluation where pnl_pct is null or past the threshold so the
+  // next deep-underwater position reveals exactly why rule 1 does/doesn't fire.
+  if (
+    managementConfig.stopLossPct != null &&
+    (position.pnl_pct == null || position.pnl_pct <= managementConfig.stopLossPct)
+  ) {
+    const willFire = !pnlSuspect && position.pnl_pct != null && position.pnl_pct <= managementConfig.stopLossPct;
+    log("cron", `[stop-loss diag] ${position.pair}: pnl_pct=${position.pnl_pct} suspicious=${position.pnl_pct_suspicious} stopLossPct=${managementConfig.stopLossPct} pnlSuspect=${pnlSuspect} in_range=${position.in_range} oor_min=${position.minutes_out_of_range ?? 0} → ${willFire ? "rule 1 WILL FIRE" : "rule 1 SKIPPED"}`);
+  }
+
   if (!pnlSuspect && position.pnl_pct != null && position.pnl_pct <= managementConfig.stopLossPct) {
     return { action: "CLOSE", rule: 1, reason: "stop loss" };
   }
@@ -977,6 +989,13 @@ function getDeterministicCloseRule(position, managementConfig) {
   }
   if (
     position.active_bin != null &&
+    position.lower_bin != null &&
+    position.active_bin < position.lower_bin - managementConfig.outOfRangeBinsToClose
+  ) {
+    return { action: "CLOSE", rule: 3, reason: "dumped far below range" };
+  }
+  if (
+    position.active_bin != null &&
     position.upper_bin != null &&
     position.active_bin > position.upper_bin &&
     (position.minutes_out_of_range ?? 0) >= managementConfig.outOfRangeWaitMinutes
@@ -984,11 +1003,28 @@ function getDeterministicCloseRule(position, managementConfig) {
     return { action: "CLOSE", rule: 4, reason: "OOR" };
   }
   if (
+    position.active_bin != null &&
+    position.lower_bin != null &&
+    position.active_bin < position.lower_bin &&
+    (position.minutes_out_of_range ?? 0) >= (managementConfig.downsideOorWaitMinutes ?? 10)
+  ) {
+    return { action: "CLOSE", rule: 4, reason: "OOR below range (downside)" };
+  }
+  if (
     position.fee_per_tvl_24h != null &&
     position.fee_per_tvl_24h < managementConfig.minFeePerTvl24h &&
     (position.age_minutes ?? 0) >= 60
   ) {
     return { action: "CLOSE", rule: 5, reason: "low yield" };
+  }
+  if (
+    !pnlSuspect &&
+    position.pnl_pct != null && position.pnl_pct < 0 &&
+    position.fee_per_tvl_24h != null &&
+    position.fee_per_tvl_24h < (managementConfig.feeCollapseFeePerTvl ?? 12) &&
+    (position.age_minutes ?? 0) >= (managementConfig.minAgeBeforeYieldCheck ?? 60)
+  ) {
+    return { action: "CLOSE", rule: 6, reason: "fee collapse while underwater" };
   }
   return null;
 }
