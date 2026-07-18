@@ -8,8 +8,9 @@
 import fs from "fs";
 import { log } from "./logger.js";
 import { writeJsonAtomic } from "./atomic-json.js";
+import { repoPath } from "./repo-root.js";
 
-const BLACKLIST_FILE = "./token-blacklist.json";
+const BLACKLIST_FILE = repoPath("token-blacklist.json");
 
 function load() {
   if (!fs.existsSync(BLACKLIST_FILE)) return {};

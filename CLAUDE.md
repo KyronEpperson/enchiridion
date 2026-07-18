@@ -247,3 +247,20 @@ Agent Enchiridion HiveMind sync is handled by `hivemind.js`. It uses built-in Ag
 
 - `lessons.js evolveThresholds()` evolves `maxVolatility` + `minFeeTvlRatio` (wrong key names — should be `minFeeActiveTvlRatio`; `maxVolatility` doesn't exist in config at all). The evolution is a no-op for those keys.
 - `get_wallet_positions` tool (dlmm.js) is in definitions.js but not in MANAGER_TOOLS or SCREENER_TOOLS — only available in GENERAL role.
+
+---
+
+## Upstream Merge 2026-07 (meridian main)
+
+New components adopted from upstream (see `git log` for details):
+
+- **`tools/pnl.js`** — RPC-derived PnL: live position value from on-chain reads (`config.pnl.rpcUrl`, default public pump.helius endpoint), cost basis from Meteora /pnl API, USD via Jupiter. `getMyPositions()` uses this as its primary path.
+- **Fast PnL poller (index.js)** — fixed `config.pnl.pollIntervalSec` (3s) interval; replaces the old hot/cold setTimeout poller. Exits need `config.pnl.confirmTicks` (2) consecutive confirming ticks (`registerExitSignal`/`confirmPeak` in state.js) instead of the old 15s setTimeout recheck. Confirmed exits close DIRECTLY (no LLM, no management-cooldown gate).
+- **Deterministic management** — CLOSE/CLAIM run via `executeManagementActions()` without the LLM; only free-text INSTRUCTION positions go to the MANAGER LLM.
+- **Opportunity poller** — every `config.opportunity.pollIntervalSec` (45s), top candidates are scored with `degenScore()` (0–100, geometric mean of trading/LP/fee/liquidity sub-scores, 30m-normalized); clearing `minScore` (40) triggers a screening deploy decision. A tracked smart wallet on a borderline pool lowers the bar by `smartWalletScoreBonus` (20).
+- **PnL sanity gate fix** — `pnl_pct_suspicious` now fires only when a tick is genuinely unpriceable, not on reported-vs-derived divergence (which used to silently freeze stop-loss/trailing exits).
+- **GMGN fee source** — `getGmgnTokenFees()`/`hasGmgnApiKey()` in tools/gmgn.js feed the `minTokenFeesSol` gate (`config.gmgn.feeSource`, default "gmgn", falls back to Jupiter).
+- **Swap retry** — base→SOL auto-swap after close/claim retries 3x with backoff and treats `success:false` as failure.
+- **Jupiter referral** — `config.jupiter.referralAccount`/`referralFeeBps` (default 50 bps to upstream's account; override/disable via `JUPITER_REFERRAL_*` env).
+
+Kept from the fork (not in upstream): peak-scaled trailing TP (`requiredTrailingDrop`), peak-ratchet floor, underwater timeout, OKX enrichment + ATH filter, GMGN token-first screening (`discoverGmgnPools`), upstream-watch, atomic JSON writes, positionUpdateTask cron.
