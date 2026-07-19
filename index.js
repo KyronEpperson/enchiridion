@@ -26,7 +26,7 @@ import {
   createLiveMessage,
 } from "./telegram.js";
 import { generateBriefing } from "./briefing.js";
-import { evaluatePaperPositions, formatPaperSummary } from "./paper.js";
+import { evaluatePaperPositions, formatPaperSummary, paperStats } from "./paper.js";
 import { runDailyUpstreamCheck, checkUpstream, formatDigest } from "./upstream-watch.js";
 import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, getTrackedPositions, setPositionInstruction, updatePnlAndCheckExits, confirmPeak, registerExitSignal, getTodayPnl } from "./state.js";
 import { getActiveStrategy } from "./strategy-library.js";
@@ -247,9 +247,20 @@ export async function runManagementCycle({ silent = false } = {}) {
     const livePositions = await getMyPositions({ force: true }).catch(() => null);
     positions = livePositions?.positions || [];
 
+    // Paper positions ride the management cycle too: re-mark and report them here
+    // in addition to their own 2-min evaluator.
+    let paperNote = "";
+    if (process.env.DRY_RUN === "true") {
+      await evaluatePaperPositions().catch((e) => log("paper_warn", `Paper eval in management cycle failed: ${e.message}`));
+      const s = paperStats();
+      if (s.open || s.closed) {
+        paperNote = ` 📄 Paper: ${s.open} open | ${s.closed} closed (${s.wins}W/${s.losses}L, ${s.total_pnl_sol >= 0 ? "+" : ""}${s.total_pnl_sol.toFixed(4)} SOL).`;
+      }
+    }
+
     if (positions.length === 0) {
       log("cron", "No open positions — triggering screening cycle");
-      mgmtReport = "No open positions. Triggering screening cycle.";
+      mgmtReport = `No open positions.${paperNote} Triggering screening cycle.`;
       runScreeningCycle().catch((e) => log("cron_error", `Triggered screening failed: ${e.message}`));
       return mgmtReport;
     }
@@ -725,11 +736,17 @@ Summarize the current portfolio health, total fees earned, and performance of al
     }
   });
 
-  // Position update every 30 minutes
+  // Position update every 30 minutes (paper summary stands in when dry-run has no live positions)
   const positionUpdateTask = cron.schedule(`*/30 * * * *`, async () => {
     try {
       const result = await getMyPositions({ force: true, silent: true }).catch(() => null);
-      if (!result?.positions?.length) return;
+      if (!result?.positions?.length) {
+        if (process.env.DRY_RUN === "true" && paperStats().open > 0) {
+          await evaluatePaperPositions().catch(() => {});
+          await sendMessage(formatPaperSummary()).catch(() => {});
+        }
+        return;
+      }
       const balances = await getWalletBalances({}).catch(() => null);
       await notifyPositionUpdate(result.positions, balances ?? null, getTodayPnl());
     } catch (e) {
