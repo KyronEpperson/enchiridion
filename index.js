@@ -26,6 +26,7 @@ import {
   createLiveMessage,
 } from "./telegram.js";
 import { generateBriefing } from "./briefing.js";
+import { evaluatePaperPositions, formatPaperSummary } from "./paper.js";
 import { runDailyUpstreamCheck, checkUpstream, formatDigest } from "./upstream-watch.js";
 import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, getTrackedPositions, setPositionInstruction, updatePnlAndCheckExits, confirmPeak, registerExitSignal, getTodayPnl } from "./state.js";
 import { getActiveStrategy } from "./strategy-library.js";
@@ -157,6 +158,7 @@ function stopCronJobs() {
   }
   if (_cronTasks._pnlPollInterval) clearInterval(_cronTasks._pnlPollInterval);
   if (_cronTasks._opportunityPollInterval) clearInterval(_cronTasks._opportunityPollInterval);
+  if (_cronTasks._paperInterval) clearInterval(_cronTasks._paperInterval);
   _cronTasks = [];
   _cronJobsActive = false;
 }
@@ -856,10 +858,22 @@ Summarize the current portfolio health, total fees earned, and performance of al
     }, oppMs);
   }
 
+  // Paper trading: in DRY_RUN, dry-run deploys are tracked as virtual positions
+  // and marked to market every 2 minutes (PAPER_POLL_SECONDS to override).
+  let paperInterval = null;
+  if (process.env.DRY_RUN === "true") {
+    const paperMs = Math.max(30, Number(process.env.PAPER_POLL_SECONDS ?? 120)) * 1000;
+    paperInterval = setInterval(() => {
+      evaluatePaperPositions().catch((e) => log("paper_warn", `Paper eval cycle failed: ${e.message}`));
+    }, paperMs);
+    log("cron", `Paper trading evaluator started (every ${paperMs / 1000}s)`);
+  }
+
   _cronTasks = [mgmtTask, screenTask, healthTask, positionUpdateTask, upstreamTask, briefingTask, briefingWatchdog];
   // Store interval refs so stopCronJobs can clear them
   _cronTasks._pnlPollInterval = pnlPollInterval;
   _cronTasks._opportunityPollInterval = opportunityPollInterval;
+  _cronTasks._paperInterval = paperInterval;
   log("cron", `Cycles started — management every ${config.schedule.managementIntervalMin}m, screening every ${config.schedule.screeningIntervalMin}m${config.opportunity.enabled ? `, opportunity poll every ${config.opportunity.pollIntervalSec}s` : ""}`);
 }
 
@@ -1358,6 +1372,7 @@ function formatHelpText() {
     "/screen — refresh deterministic candidate list",
     "/candidates — show latest cached candidates",
     "/deploy <n> — deploy candidate by cached index",
+    "/paper — paper trading summary (dry-run mode)",
     "/whitelist — show pools that bypass fee/TVL gate",
     "/whitelist add <pool> — add pool to whitelist",
     "/whitelist remove <pool> — remove pool from whitelist",
@@ -1537,6 +1552,14 @@ async function telegramHandler(msg) {
 
   if (text === "/config") {
     await sendMessage(formatConfigSnapshot()).catch(() => {});
+    return;
+  }
+
+  if (text === "/paper") {
+    try {
+      await evaluatePaperPositions().catch(() => {}); // refresh marks before reporting
+      await sendMessage(formatPaperSummary());
+    } catch (e) { await sendMessage(`Error: ${e.message}`).catch(() => {}); }
     return;
   }
 

@@ -577,6 +577,7 @@ export async function deployPosition({
   }
 
   if (process.env.DRY_RUN === "true") {
+    const paperMeta = await getPoolMetadata(pool_address).catch(() => null);
     return {
       dry_run: true,
       would_deploy: {
@@ -589,6 +590,13 @@ export async function deployPosition({
         amount_x: finalAmountX,
         amount_y: finalAmountY,
         wide_range: totalBins > 69,
+        // Entry snapshot for the paper-trading engine
+        pool_name: paperMeta?.name || null,
+        entry_bin: activeBin.binId,
+        bin_step: actualBinStep,
+        entry_price: activePrice,
+        min_bin: activeBin.binId - activeBinsBelow,
+        max_bin: isSingleSidedSol ? activeBin.binId : activeBin.binId + activeBinsAbove,
       },
       message: "DRY RUN — no transaction sent",
     };
