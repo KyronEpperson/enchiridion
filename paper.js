@@ -56,13 +56,28 @@ function binWeights(strategy, minBin, entryBin) {
  * Open a paper position from a dry-run deploy that passed every safety check.
  * entry: { pool_address, pool_name, strategy, amount_sol, bins_below, entry_bin,
  *          bin_step, entry_price, min_bin, max_bin, ...entry market stats }
+ *
+ * NOTE: entry.entry_price is the SDK's raw bin price — a different unit scale
+ * (token decimals) than the pool API's current_price the evaluator polls. We
+ * therefore fetch the API price at open and use THAT as the drift baseline
+ * (entry_price_api); the SDK price is kept only as metadata.
  */
-export function openPaperPosition(entry) {
+export async function openPaperPosition(entry) {
   const data = load();
   if (data.positions[entry.pool_address]) {
     log("paper", `Paper position already open on ${entry.pool_name || entry.pool_address} — skipping duplicate`);
     return null;
   }
+  let entryPriceApi = null;
+  try {
+    const res = await fetch(`${POOL_API}/${entry.pool_address}`);
+    if (res.ok) {
+      const pool = await res.json();
+      const p = Number(pool.current_price);
+      if (Number.isFinite(p) && p > 0) entryPriceApi = p;
+    }
+  } catch { /* first evaluation tick will set the baseline instead */ }
+
   const pos = {
     id: `paper_${Date.now()}`,
     pool: entry.pool_address,
@@ -74,7 +89,8 @@ export function openPaperPosition(entry) {
     entry_bin: entry.entry_bin,
     min_bin: entry.min_bin,
     max_bin: entry.max_bin,
-    entry_price: entry.entry_price,
+    entry_price: entry.entry_price,       // SDK bin price (metadata only — different unit scale)
+    entry_price_api: entryPriceApi,       // pool-API price baseline used for drift/valuation
     entry_mcap: entry.entry_mcap ?? null,
     entry_tvl: entry.entry_tvl ?? null,
     entry_volume: entry.entry_volume ?? null,
@@ -122,9 +138,11 @@ function minutesSince(iso) {
 }
 
 // Mark a position to the current pool price; returns { valueSol, curBin }.
+// Drift is measured against entry_price_api — the same price source the
+// evaluator polls — never against the SDK bin price (different unit scale).
 function valuePosition(pos, curPrice) {
   const step = pos.bin_step;
-  const drift = Math.log(curPrice / pos.entry_price) / Math.log(1 + step / 10000);
+  const drift = Math.log(curPrice / pos.entry_price_api) / Math.log(1 + step / 10000);
   const curBin = pos.entry_bin + Math.round(drift);
   const weights = binWeights(pos.strategy, pos.min_bin, pos.entry_bin);
   let valueSol = 0;
@@ -232,6 +250,11 @@ export async function evaluatePaperPositions() {
       const pool = await res.json();
       const curPrice = Number(pool.current_price);
       if (!Number.isFinite(curPrice) || curPrice <= 0) throw new Error("no price");
+
+      // Baseline missing (open-time API fetch failed): first tick sets it, PnL starts here.
+      if (!Number.isFinite(pos.entry_price_api) || pos.entry_price_api <= 0) {
+        pos.entry_price_api = curPrice;
+      }
 
       const dtMin = Math.max(0, (Date.now() - new Date(pos.last_eval_at).getTime()) / 60000);
       const { valueSol, curBin } = valuePosition(pos, curPrice);

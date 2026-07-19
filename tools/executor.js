@@ -684,7 +684,7 @@ export async function executeTool(name, args) {
       } else if (name === "deploy_position") {
         if (result.dry_run && result.would_deploy) {
           // Paper trading: a dry-run deploy that passed every safety check becomes a tracked virtual position
-          openPaperPosition({
+          openPaperPosition({ // async — fire and forget
             ...result.would_deploy,
             amount_sol: result.would_deploy.amount_y,
             pool_name: result.would_deploy.pool_name || args.pool_name || null,
@@ -694,7 +694,7 @@ export async function executeTool(name, args) {
             entry_holders: args.entry_holders ?? null,
             fee_tvl_ratio: args.fee_tvl_ratio ?? null,
             volatility: args.volatility ?? null,
-          });
+          }).catch((e) => log("paper_warn", `Paper open failed: ${e.message}`));
         } else {
           notifyDeploy({ pair: result.pool_name || args.pool_name || args.pool_address?.slice(0, 8), amountSol: args.amount_y ?? args.amount_sol ?? 0, position: result.position, tx: result.txs?.[0] ?? result.tx, priceRange: result.price_range, rangeCoverage: result.range_coverage, binStep: result.bin_step, baseFee: result.base_fee }).catch(() => {});
         }
