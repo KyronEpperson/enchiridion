@@ -26,7 +26,7 @@ import {
   createLiveMessage,
 } from "./telegram.js";
 import { generateBriefing } from "./briefing.js";
-import { evaluatePaperPositions, formatPaperSummary, paperStats } from "./paper.js";
+import { evaluatePaperPositions, formatPaperSummary, formatPaperOpenLines, paperStats } from "./paper.js";
 import { runDailyUpstreamCheck, checkUpstream, formatDigest } from "./upstream-watch.js";
 import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, getTrackedPositions, setPositionInstruction, updatePnlAndCheckExits, confirmPeak, registerExitSignal, getTodayPnl } from "./state.js";
 import { getActiveStrategy } from "./strategy-library.js";
@@ -252,15 +252,13 @@ export async function runManagementCycle({ silent = false } = {}) {
     let paperNote = "";
     if (process.env.DRY_RUN === "true") {
       await evaluatePaperPositions().catch((e) => log("paper_warn", `Paper eval in management cycle failed: ${e.message}`));
-      const s = paperStats();
-      if (s.open || s.closed) {
-        paperNote = ` 📄 Paper: ${s.open} open | ${s.closed} closed (${s.wins}W/${s.losses}L, ${s.total_pnl_sol >= 0 ? "+" : ""}${s.total_pnl_sol.toFixed(4)} SOL).`;
-      }
+      const block = formatPaperOpenLines();
+      if (block) paperNote = `\n\n${block}`;
     }
 
     if (positions.length === 0) {
       log("cron", "No open positions — triggering screening cycle");
-      mgmtReport = `No open positions.${paperNote} Triggering screening cycle.`;
+      mgmtReport = `No live positions. Triggering screening cycle.${paperNote}`;
       runScreeningCycle().catch((e) => log("cron_error", `Triggered screening failed: ${e.message}`));
       return mgmtReport;
     }

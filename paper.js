@@ -297,6 +297,26 @@ export async function evaluatePaperPositions() {
 }
 
 /**
+ * Compact per-position block for the management-cycle report:
+ * one line per open paper position with live PnL, plus an all-time totals line.
+ */
+export function formatPaperOpenLines() {
+  const data = load();
+  const open = Object.values(data.positions || {});
+  const s = paperStats(data);
+  if (!open.length && !s.closed) return "";
+  const lines = [];
+  open.forEach((p, i) => {
+    const sign = p.pnl_pct >= 0 ? "+" : "";
+    const oor = !p.in_range ? " ⚠️OOR" : "";
+    lines.push(`${i + 1}. ${p.pool_name} | ${sign}${p.pnl_pct.toFixed(2)}% | fees ${p.fees_est_sol.toFixed(4)}◎ | ${minutesSince(p.opened_at)}m${oor}`);
+  });
+  if (!open.length) lines.push("No open paper positions.");
+  lines.push(`All-time: ${s.closed} closed (${s.wins}W/${s.losses}L) | realized ${s.total_pnl_sol >= 0 ? "+" : ""}${s.total_pnl_sol.toFixed(4)} SOL`);
+  return `📄 Paper positions:\n${lines.join("\n")}`;
+}
+
+/**
  * Text summary for the /paper Telegram command.
  */
 export function formatPaperSummary() {
