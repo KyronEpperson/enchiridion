@@ -47,7 +47,7 @@ await check("Helius key", async () => {
 });
 
 await check("Meteora API", async () => {
-  const r = await fetch("https://dlmm-api.meteora.ag/pair/all_by_groups?limit=1");
+  const r = await fetch("https://dlmm.datapi.meteora.ag/pools?query=SOL");
   return r.ok ? "OK" : "FAIL: HTTP " + r.status;
 });
 

@@ -109,16 +109,43 @@ export async function getWalletBalances() {
     };
   } catch (error) {
     log("wallet_error", error.message);
-    return {
-      wallet: walletAddress,
-      sol: 0,
-      sol_price: 0,
-      sol_usd: 0,
-      usdc: 0,
-      tokens: [],
-      total_usd: 0,
-      error: error.message,
-    };
+    // Fallback: plain RPC balance + Jupiter SOL price. The Helius wallet REST API
+    // can be plan-gated (403) — without this the bot sees 0 SOL and never deploys.
+    try {
+      const lamports = await getConnection().getBalance(new PublicKey(walletAddress));
+      const sol = lamports / 1e9;
+      let solPrice = 0;
+      try {
+        const res = await fetch(`https://datapi.jup.ag/v1/assets/search?query=${SOL_MINT}`, { headers: { accept: "application/json" } });
+        if (res.ok) {
+          const assets = await res.json();
+          solPrice = Number(assets?.find((a) => a.id === SOL_MINT)?.usdPrice) || 0;
+        }
+      } catch { /* price optional */ }
+      log("wallet", `Balance via RPC fallback: ${sol} SOL`);
+      return {
+        wallet: walletAddress,
+        sol,
+        sol_price: solPrice,
+        sol_usd: Math.round(sol * solPrice * 100) / 100,
+        usdc: 0,
+        tokens: [],
+        total_usd: Math.round(sol * solPrice * 100) / 100,
+        source: "rpc_fallback",
+      };
+    } catch (rpcError) {
+      log("wallet_error", `RPC fallback also failed: ${rpcError.message}`);
+      return {
+        wallet: walletAddress,
+        sol: 0,
+        sol_price: 0,
+        sol_usd: 0,
+        usdc: 0,
+        tokens: [],
+        total_usd: 0,
+        error: error.message,
+      };
+    }
   }
 }
 
