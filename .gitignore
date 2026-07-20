@@ -25,7 +25,6 @@ pool-memory.json
 token-blacklist.json
 strategy-library.json
 decision-log.json
-paper-positions.json
 hivemind-cache.json
 signal-weights.json
 
