@@ -62,23 +62,33 @@ function isFeeGeneratingDeploy(deploy) {
   return Number.isFinite(feeEarnedPct) && feeEarnedPct >= minFeeEarnedPct;
 }
 
+// Extend-only: a shorter cooldown (e.g. the 20min post-close floor) must never
+// clobber a longer one already set by a more severe trigger (e.g. a severe dump).
 function setPoolCooldown(entry, hours, reason) {
-  const cooldownUntil = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
-  entry.cooldown_until = cooldownUntil;
+  const candidate = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+  if (entry.cooldown_until && new Date(entry.cooldown_until) > new Date(candidate)) {
+    return entry.cooldown_until;
+  }
+  entry.cooldown_until = candidate;
   entry.cooldown_reason = reason;
-  return cooldownUntil;
+  return candidate;
 }
 
 function setBaseMintCooldown(db, baseMint, hours, reason) {
   if (!baseMint) return null;
-  const cooldownUntil = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+  const candidate = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+  let result = candidate;
   for (const entry of Object.values(db)) {
     if (entry?.base_mint === baseMint) {
-      entry.base_mint_cooldown_until = cooldownUntil;
+      if (entry.base_mint_cooldown_until && new Date(entry.base_mint_cooldown_until) > new Date(candidate)) {
+        result = entry.base_mint_cooldown_until;
+        continue;
+      }
+      entry.base_mint_cooldown_until = candidate;
       entry.base_mint_cooldown_reason = reason;
     }
   }
-  return cooldownUntil;
+  return result;
 }
 
 // ─── Write ─────────────────────────────────────────────────────
@@ -185,6 +195,40 @@ export function recordPoolDeploy(poolAddress, deployData) {
     log("pool-memory", `Cooldown set for ${entry.name} until ${poolCooldownUntil} (pump exit — avoid buying the top)`);
     if (entry.base_mint && mintCooldownUntil) {
       log("pool-memory", `Base mint cooldown set for ${entry.base_mint.slice(0, 8)} until ${mintCooldownUntil} (pump exit)`);
+    }
+  }
+
+  // Set cooldown after dump-below-range exits — avoid re-buying a token that's actively crashing.
+  // Symmetric to the pump-exit cooldown above; scaled up for severe losses (deep PnL loss or
+  // extreme entry volatility), since a fast/violent blowup deserves more than a flat timer.
+  const dumpCooldownHours = Number(config.management.dumpExitCooldownHours ?? 2);
+  if (dumpCooldownHours > 0 && String(deploy.close_reason || "").toLowerCase().includes("dumped far below range")) {
+    const severeThresholdPct = Number(config.management.severeLossThresholdPct ?? -30);
+    const severeVolatility = Number(config.management.severeLossVolatilityThreshold ?? 8);
+    const isSevere =
+      (Number.isFinite(deploy.pnl_pct) && deploy.pnl_pct <= severeThresholdPct) ||
+      (Number.isFinite(deploy.volatility_at_deploy) && deploy.volatility_at_deploy >= severeVolatility);
+    const multiplier = isSevere ? Number(config.management.severeLossCooldownMultiplier ?? 3) : 1;
+    const effectiveHours = dumpCooldownHours * multiplier;
+    const reason = isSevere ? "severe dump exit" : "dump exit";
+    const poolCooldownUntil = setPoolCooldown(entry, effectiveHours, reason);
+    const mintCooldownUntil = setBaseMintCooldown(db, entry.base_mint, effectiveHours, reason);
+    log("pool-memory", `Cooldown set for ${entry.name} until ${poolCooldownUntil} (${reason} — avoid catching the falling knife again)`);
+    if (entry.base_mint && mintCooldownUntil) {
+      log("pool-memory", `Base mint cooldown set for ${entry.base_mint.slice(0, 8)} until ${mintCooldownUntil} (${reason})`);
+    }
+  }
+
+  // Minimum post-close cooldown — applies after EVERY close regardless of reason, so a token
+  // can never be re-bought seconds after selling it (the RADISH-SOL take-profit-then-instant-
+  // rebuy pattern). Extend-only, so it never shortens a longer cooldown set above.
+  const postCloseCooldownMinutes = Number(config.management.postCloseCooldownMinutes ?? 20);
+  if (postCloseCooldownMinutes > 0) {
+    const postCloseHours = postCloseCooldownMinutes / 60;
+    // No-op (keeps the existing longer cooldown + reason) whenever a stronger trigger above already fired.
+    setPoolCooldown(entry, postCloseHours, "post-close cooldown");
+    if (entry.base_mint) {
+      setBaseMintCooldown(db, entry.base_mint, postCloseHours, "post-close cooldown");
     }
   }
 

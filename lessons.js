@@ -31,6 +31,7 @@ const PERFORMANCE_SIGNAL_FIELDS = [
   "entry_mcap",
   "entry_tvl",
   "entry_volume",
+  "entry_token_age_hours",
 ];
 const MAX_MANUAL_LESSON_LENGTH = 400;
 
@@ -212,6 +213,37 @@ export async function recordPerformance(perf) {
     eventId: `close:${perf.position}:${entry.recorded_at}`,
   });
 
+}
+
+/**
+ * Patch the most recent performance record for a position with facts only known
+ * after recordPerformance() already ran — e.g. the actual SOL received from the
+ * post-close swap, which happens later in executor.js. final_value_usd (recorded
+ * at close time from Meteora's reported withdrawal) can diverge from what the
+ * wallet actually received once the swap executes seconds later at real market
+ * price/slippage. Recomputes pnl_usd/pnl_pct from the realized value when present,
+ * and stores both figures so the divergence itself (swap_slippage_usd) is visible.
+ */
+export function updatePerformanceRecord(position_address, patch) {
+  const data = load();
+  const perf = data.performance;
+  for (let i = perf.length - 1; i >= 0; i--) {
+    if (perf[i].position === position_address) {
+      const entry = perf[i];
+      Object.assign(entry, patch);
+      if (Number.isFinite(entry.actual_realized_usd) && Number.isFinite(entry.final_value_usd)) {
+        entry.swap_slippage_usd = Math.round((entry.actual_realized_usd - entry.final_value_usd) * 100) / 100;
+        const realizedPnlUsd = (entry.actual_realized_usd + (entry.fees_earned_usd || 0)) - entry.initial_value_usd;
+        entry.realized_pnl_usd = Math.round(realizedPnlUsd * 100) / 100;
+        entry.realized_pnl_pct = entry.initial_value_usd > 0
+          ? Math.round((realizedPnlUsd / entry.initial_value_usd) * 10000) / 100
+          : 0;
+      }
+      save(data);
+      return entry;
+    }
+  }
+  return null;
 }
 
 /**

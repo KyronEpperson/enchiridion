@@ -17,6 +17,53 @@ function getConnection() {
   return _connection;
 }
 
+const TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+
+/**
+ * Fetch SPL + Token-2022 balances via raw RPC (no Helius dependency), with
+ * best-effort USD pricing via Jupiter. Used when the Helius wallet API is
+ * unavailable (plan-gated 403) so the auto-swap-after-close safety net can
+ * still see non-SOL balances instead of assuming there's nothing to swap.
+ */
+async function getTokenBalancesViaRpc(walletAddress) {
+  const conn = getConnection();
+  const owner = new PublicKey(walletAddress);
+  const accounts = [];
+  for (const programId of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
+    try {
+      const res = await conn.getParsedTokenAccountsByOwner(owner, { programId: new PublicKey(programId) });
+      for (const { account } of res.value) {
+        const info = account.data.parsed.info;
+        const uiAmount = Number(info.tokenAmount.uiAmount) || 0;
+        if (uiAmount > 0) accounts.push({ mint: info.mint, balance: uiAmount });
+      }
+    } catch (e) {
+      log("wallet_error", `Token account fetch failed for program ${programId}: ${e.message}`);
+    }
+  }
+
+  const tokens = await Promise.all(accounts.map(async ({ mint, balance }) => {
+    let usd = null;
+    let symbol = mint.slice(0, 8);
+    try {
+      const res = await fetch(`https://datapi.jup.ag/v1/assets/search?query=${mint}`, { headers: { accept: "application/json" } });
+      if (res.ok) {
+        const hits = await res.json();
+        const hit = Array.isArray(hits) ? hits.find((h) => h.id === mint) : null;
+        if (hit) {
+          symbol = hit.symbol || symbol;
+          const price = Number(hit.usdPrice);
+          if (Number.isFinite(price)) usd = Math.round(price * balance * 100) / 100;
+        }
+      }
+    } catch { /* price optional — swap logic treats unknown price as non-dust */ }
+    return { mint, symbol, balance, usd };
+  }));
+
+  return tokens;
+}
+
 function getWallet() {
   if (!_wallet) {
     if (!process.env.WALLET_PRIVATE_KEY) throw new Error("WALLET_PRIVATE_KEY not set");
@@ -53,6 +100,16 @@ function getJupiterReferralParams() {
 }
 
 /**
+ * Sum the current value of open LP positions, converted to SOL, so it can be
+ * added to liquid wallet balance for equity-based sizing (computeDeployAmount).
+ */
+export function openPositionsValueSol(positions, solPrice) {
+  if (!solPrice) return 0;
+  const openUsd = (positions?.positions ?? []).reduce((sum, p) => sum + (p.total_value_usd ?? 0), 0);
+  return openUsd / solPrice;
+}
+
+/**
  * Get current wallet balances: SOL, USDC, and all SPL tokens using Helius Wallet API.
  * Returns USD-denominated values provided by Helius.
  */
@@ -71,7 +128,7 @@ export async function getWalletBalances() {
   }
 
   try {
-    const url = `https://api.helius.xyz/v1/wallet/${walletAddress}/balances?api-key=${HELIUS_KEY}`;
+    const url = `https://api-mainnet.helius-rpc.com/v1/wallet/${walletAddress}/balances?api-key=${HELIUS_KEY}`;
     const res = await fetch(url);
     
     if (!res.ok) {
@@ -122,15 +179,23 @@ export async function getWalletBalances() {
           solPrice = Number(assets?.find((a) => a.id === SOL_MINT)?.usdPrice) || 0;
         }
       } catch { /* price optional */ }
-      log("wallet", `Balance via RPC fallback: ${sol} SOL`);
+      let tokens = [];
+      try {
+        tokens = await getTokenBalancesViaRpc(walletAddress);
+      } catch (e) {
+        log("wallet_error", `RPC token balance fetch failed: ${e.message}`);
+      }
+      const tokensUsd = tokens.reduce((sum, t) => sum + (t.usd || 0), 0);
+      const solUsd = Math.round(sol * solPrice * 100) / 100;
+      log("wallet", `Balance via RPC fallback: ${sol} SOL, ${tokens.length} token balance(s) ($${tokensUsd.toFixed(2)})`);
       return {
         wallet: walletAddress,
         sol,
         sol_price: solPrice,
-        sol_usd: Math.round(sol * solPrice * 100) / 100,
+        sol_usd: solUsd,
         usdc: 0,
-        tokens: [],
-        total_usd: Math.round(sol * solPrice * 100) / 100,
+        tokens,
+        total_usd: Math.round((solUsd + tokensUsd) * 100) / 100,
         source: "rpc_fallback",
       };
     } catch (rpcError) {

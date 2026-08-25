@@ -84,6 +84,8 @@ export function trackPosition({
   entry_tvl = null,
   entry_volume = null,
   entry_holders = null,
+  entry_token_created_at = null,
+  entry_token_age_hours = null,
 }) {
   const state = load();
   state.positions[position] = {
@@ -105,6 +107,8 @@ export function trackPosition({
     entry_tvl,
     entry_volume,
     entry_holders,
+    entry_token_created_at,
+    entry_token_age_hours,
     signal_snapshot: signal_snapshot || null,
     deployed_at: new Date().toISOString(),
     out_of_range_since: null,
@@ -517,6 +521,42 @@ export function updatePnlAndCheckExits(position_address, positionData, mgmtConfi
   }
 
   return null;
+}
+
+// ─── Session Baseline ──────────────────────────────────────────
+
+/**
+ * Record the SOL amount funded into the wallet, as the baseline for
+ * session PnL (current total account value vs. what was deposited).
+ */
+export function setSessionBaseline(amount_sol, funded_at, tx = null) {
+  const state = load();
+  state.sessionBaseline = { amount_sol, funded_at, tx };
+  save(state);
+  return state.sessionBaseline;
+}
+
+export function getSessionBaseline() {
+  const state = load();
+  return state.sessionBaseline || null;
+}
+
+// ─── Profit Skim Watermark ─────────────────────────────────────
+
+/**
+ * Highest Account PnL (USD, vs sessionBaseline) that has already had its
+ * profit-skim share converted to USDC. Only PnL beyond this watermark is
+ * eligible for the next skim, so the same gains never get skimmed twice.
+ */
+export function getSkimWatermark() {
+  const state = load();
+  return state.skimWatermarkUsd ?? 0;
+}
+
+export function setSkimWatermark(usd) {
+  const state = load();
+  state.skimWatermarkUsd = usd;
+  save(state);
 }
 
 // ─── Briefing Tracking ─────────────────────────────────────────

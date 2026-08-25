@@ -12,7 +12,8 @@ import {
 import { getWalletBalances, swapToken } from "./wallet.js";
 import { studyTopLPers } from "./study.js";
 import { addLesson, clearAllLessons, clearPerformance, removeLessonsByKeyword, getPerformanceHistory, pinLesson, unpinLesson, listLessons } from "../lessons.js";
-import { setPositionInstruction, recordClosePnl } from "../state.js";
+import { setPositionInstruction, recordClosePnl, getSessionBaseline, getSkimWatermark, setSkimWatermark } from "../state.js";
+import { updatePerformanceRecord } from "../lessons.js";
 
 import { getPoolMemory, addPoolNote } from "../pool-memory.js";
 import { addStrategy, listStrategies, getStrategy, setActiveStrategy, removeStrategy } from "../strategy-library.js";
@@ -79,6 +80,28 @@ async function fetchFreshPoolDetail(poolAddress, timeframe = config.screening.ti
   if (!res.ok) throw new Error(`Pool Discovery API error: ${res.status} ${res.statusText}`);
   const data = await res.json();
   return (data?.data || [])[0] ?? null;
+}
+
+// Meteora's own pool-discovery feed never populates token_x.created_at (observed null across
+// every candidate), so token age is unavailable from our primary data source. Dexscreener
+// reliably reports pairCreatedAt for pump.fun launches, so we use it as a secondary,
+// best-effort source at deploy time. Never let this block or slow a deploy — short timeout,
+// swallow all errors, return null on any failure.
+async function getTokenCreatedAt(mint) {
+  if (!mint) return null;
+  try {
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${mint}`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const timestamps = (data?.pairs || [])
+      .map((p) => numberOrNull(p?.pairCreatedAt))
+      .filter((t) => t != null);
+    return timestamps.length ? Math.min(...timestamps) : null;
+  } catch {
+    return null;
+  }
 }
 
 async function validateDeployPoolThresholds(args) {
@@ -168,11 +191,14 @@ async function validateDeployPoolThresholds(args) {
   }
 
   const baseMint = detail?.token_x?.address || detail?.base_token_address || null;
+  const tokenCreatedAt = await getTokenCreatedAt(baseMint);
   const entryMarketData = {
     entry_mcap: numberOrNull(detail?.token_x?.market_cap ?? detail?.base_token_market_cap),
     entry_tvl: tvl,
     entry_volume: numberOrNull(detail?.volume),
     entry_holders: numberOrNull(detail?.base_token_holders ?? detail?.token_x?.holders),
+    entry_token_created_at: tokenCreatedAt,
+    entry_token_age_hours: tokenCreatedAt != null ? (Date.now() - tokenCreatedAt) / 3_600_000 : null,
   };
 
   return { pass: true, entryMarketData };
@@ -601,25 +627,27 @@ const PROTECTED_TOOLS = new Set([
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Swap a base token back to SOL with retry. Jupiter can transiently fail (no route,
+ * Swap a single token back to SOL with retry. Jupiter can transiently fail (no route,
  * quote error) and a single attempt silently leaves the token unsold — this retries
  * with a delay, re-fetching the balance each attempt (amounts can shift on partial
  * fills). Treats both a throw AND result.success===false / missing tx as failure.
  * Returns { swapped, result, token } — swapped=false if nothing to do or all attempts failed.
  */
-async function swapBaseToSolWithRetry(baseMint, label) {
+async function swapBaseToSolWithRetry(baseMint, label, knownBalances = null) {
   const attempts = Math.max(1, Number(config.management.autoSwapRetryAttempts ?? 3));
   const delayMs = Math.max(0, Number(config.management.autoSwapRetryDelayMs ?? 3000));
   let lastErr = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const balances = await getWalletBalances({});
+      const balances = attempt === 1 && knownBalances ? knownBalances : await getWalletBalances({});
       const token = balances.tokens?.find((t) => t.mint === baseMint);
-      if (!token || token.usd < 0.10) {
-        // Nothing left to swap (already sold or dust) — treat as done.
+      const knownDust = token && Number.isFinite(token.usd) && token.usd < 0.10;
+      if (!token || knownDust) {
+        // Nothing left to swap (already sold or confirmed dust) — treat as done.
         return { swapped: attempt > 1, result: null, token: null };
       }
-      log("executor", `Auto-swapping ${label} ${token.symbol || baseMint.slice(0, 8)} ($${token.usd.toFixed(2)}) back to SOL (attempt ${attempt}/${attempts})`);
+      const usdLabel = Number.isFinite(token.usd) ? `$${token.usd.toFixed(2)}` : "price unknown";
+      log("executor", `Auto-swapping ${label} ${token.symbol || baseMint.slice(0, 8)} (${usdLabel}) back to SOL (attempt ${attempt}/${attempts})`);
       const swapResult = await swapToken({ input_mint: baseMint, output_mint: "SOL", amount: token.balance });
       const ok = swapResult && swapResult.success !== false && !swapResult.error && (swapResult.tx || swapResult.amount_out);
       if (ok) return { swapped: true, result: swapResult, token };
@@ -632,6 +660,85 @@ async function swapBaseToSolWithRetry(baseMint, label) {
   }
   log("executor_warn", `Auto-swap ${label} failed after ${attempts} attempts — base token left unsold (${baseMint.slice(0, 8)})`);
   return { swapped: false, result: null, token: null };
+}
+
+// Wrapped SOL mint (used everywhere for swaps) AND Helius's placeholder mint for
+// *native* SOL in wallet balance responses — these are different strings and both
+// must be excluded from the sweep, or the sweep tries to "swap SOL to SOL" and fails.
+const SOL_MINT_ADDR = "So11111111111111111111111111111111111111112";
+const SOL_NATIVE_PLACEHOLDER_MINT = "So11111111111111111111111111111111111111111";
+
+/**
+ * Sweep every non-SOL token in the wallet back to SOL (not just the token from the
+ * triggering position) — catches leftover dust from prior failed/partial swaps,
+ * claimed-fee tokens, or anything else that accumulated. Runs after each close so
+ * the wallet holds nothing but SOL between trades. Skips anything under $0.10.
+ */
+async function sweepWalletToSol(label) {
+  const balances = await getWalletBalances({}).catch(() => null);
+  const targets = (balances?.tokens || []).filter(
+    (t) => t.mint !== SOL_MINT_ADDR && t.mint !== SOL_NATIVE_PLACEHOLDER_MINT && Number.isFinite(t.usd) && t.usd >= 0.10
+  );
+  if (!targets.length) return { swept: [], failed: [], sol_price: balances?.sol_price ?? null };
+
+  const swept = [];
+  const failed = [];
+  for (const token of targets) {
+    const { swapped, result } = await swapBaseToSolWithRetry(token.mint, label, balances);
+    if (swapped) swept.push({ mint: token.mint, symbol: token.symbol, sol_received: result?.amount_out });
+    else failed.push({ mint: token.mint, symbol: token.symbol });
+  }
+  return { swept, failed, sol_price: balances?.sol_price ?? null };
+}
+
+/**
+ * Skim a share of NEW realized profit into USDC. "Profit" is Account PnL vs the
+ * recorded deposit baseline (state.sessionBaseline) — current total account value
+ * (wallet + open positions) minus what was deposited. Only the slice of PnL beyond
+ * the previous skim watermark (and beyond profitSkimThresholdUsd) is eligible, so
+ * gains are never skimmed twice. Watermark persists in state.json.
+ */
+async function skimProfitToUsdc() {
+  if (!config.management.profitSkimEnabled) return { skimmed: false };
+  const baseline = getSessionBaseline();
+  if (!baseline) return { skimmed: false };
+
+  const balances = await getWalletBalances({}).catch(() => null);
+  if (!balances?.sol_price || balances.total_usd == null) return { skimmed: false };
+
+  const openPositions = await getMyPositions({ force: true }).catch(() => null);
+  const openUsd = (openPositions?.positions ?? []).reduce((sum, p) => sum + (p.total_value_usd ?? 0), 0);
+
+  const totalUsd = balances.total_usd + openUsd;
+  const startingUsd = baseline.amount_sol * balances.sol_price;
+  const accountPnlUsd = totalUsd - startingUsd;
+
+  const threshold = Number(config.management.profitSkimThresholdUsd ?? 5);
+  const watermark = getSkimWatermark();
+  const skimFloor = Math.max(threshold, watermark);
+  if (accountPnlUsd <= skimFloor) return { skimmed: false };
+
+  const newProfit = accountPnlUsd - skimFloor;
+  const skimUsd = newProfit * Number(config.management.profitSkimPct ?? 0.10);
+  if (skimUsd < 1) return { skimmed: false }; // not worth the gas below ~$1
+
+  const solToSkim = skimUsd / balances.sol_price;
+  if (balances.sol < solToSkim) return { skimmed: false }; // shouldn't happen post-sweep, but be safe
+
+  try {
+    const swapResult = await swapToken({ input_mint: "SOL", output_mint: config.tokens.USDC, amount: solToSkim });
+    const ok = swapResult && swapResult.success !== false && !swapResult.error && (swapResult.tx || swapResult.amount_out);
+    if (!ok) {
+      log("executor_warn", `Profit skim swap failed: ${swapResult?.error || swapResult?.reason || "unknown"}`);
+      return { skimmed: false };
+    }
+    setSkimWatermark(accountPnlUsd);
+    log("executor", `Profit skim: $${skimUsd.toFixed(2)} (10% of $${newProfit.toFixed(2)} new profit above $${skimFloor.toFixed(2)}) → USDC`);
+    return { skimmed: true, skimUsd, accountPnlUsd };
+  } catch (e) {
+    log("executor_warn", `Profit skim swap error: ${e.message}`);
+    return { skimmed: false };
+  }
 }
 
 /**
@@ -697,18 +804,46 @@ export async function executeTool(name, args) {
           const poolAddr = result.pool || args.pool_address;
           if (poolAddr) addPoolNote({ pool_address: poolAddr, note: `Closed: low yield (fee/TVL below threshold) at ${new Date().toISOString().slice(0,10)}` }).catch?.(() => {});
         }
-        // Auto-swap base token back to SOL unless user said to hold (retried).
-        if (!args.skip_swap && result.base_mint) {
-          const { swapped, result: swapResult } = await swapBaseToSolWithRetry(result.base_mint, "after close");
-          if (swapped) {
+        // Sweep the whole wallet back to SOL unless user said to hold (retried per token).
+        // Covers the just-closed base token AND any other leftover dust (failed prior
+        // swaps, claimed-fee tokens, etc.) so nothing but SOL sits idle between trades.
+        if (!args.skip_swap) {
+          const { swept, failed, sol_price } = await sweepWalletToSol("after close");
+          if (swept.length) {
             // Tell the model the swap already happened so it doesn't call swap_token again
             result.auto_swapped = true;
-            result.auto_swap_note = `Base token already auto-swapped back to SOL (${result.base_mint.slice(0, 8)} → SOL). Do NOT call swap_token again.`;
-            if (swapResult?.amount_out) result.sol_received = swapResult.amount_out;
+            result.auto_swap_note = `Wallet swept back to SOL (${swept.map((s) => s.symbol || s.mint.slice(0, 8)).join(", ")}). Do NOT call swap_token again.`;
+            const closedSweep = swept.find((s) => s.mint === result.base_mint);
+            if (closedSweep?.sol_received) result.sol_received = closedSweep.sol_received / 1e9;
+          }
+          if (failed.length) {
+            log("executor_warn", `Sweep after close left unsold: ${failed.map((f) => f.symbol || f.mint.slice(0, 8)).join(", ")}`);
+          }
+          // Record what the wallet actually received for the closed position's base
+          // token vs. the Meteora-reported withdrawal value used at record time — the
+          // two can diverge (real swap slippage, price move in the seconds between
+          // close and swap). Storing both makes that gap visible per-trade instead of
+          // only discoverable by reconciling raw wallet balances after the fact.
+          if (args.position_address && sol_price) {
+            const closedSweep = swept.find((s) => s.mint === result.base_mint);
+            const failedSweep = failed.find((f) => f.mint === result.base_mint);
+            const patch = { sol_price_at_close: sol_price };
+            if (closedSweep?.sol_received) {
+              // sol_received comes from Jupiter's Swap V2 API in lamports (9 decimals) — must
+              // convert to whole SOL before pricing, or realized_usd inflates by 1e9x.
+              const solReceived = closedSweep.sol_received / 1e9;
+              patch.actual_sol_received = solReceived;
+              patch.actual_realized_usd = Math.round(solReceived * sol_price * 100) / 100;
+            } else if (failedSweep) {
+              patch.swap_failed = true; // base token left unsold — final_value_usd is not what was actually realized
+            }
+            updatePerformanceRecord(args.position_address, patch);
           }
         }
+        // Skim a share of any NEW realized profit (above threshold/watermark) to USDC.
+        await skimProfitToUsdc().catch((e) => log("executor_warn", `Profit skim failed: ${e.message}`));
       } else if (name === "claim_fees" && config.management.autoSwapAfterClaim && result.base_mint) {
-        await swapBaseToSolWithRetry(result.base_mint, "after claim");
+        await sweepWalletToSol("after claim");
       }
     }
 

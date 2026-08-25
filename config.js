@@ -187,6 +187,12 @@ export const config = {
     outOfRangeWaitMinutes: u.outOfRangeWaitMinutes ?? 30,
     oorCooldownTriggerCount: u.oorCooldownTriggerCount ?? 3,
     oorCooldownHours:       u.oorCooldownHours       ?? 12,
+    pumpExitCooldownHours:  u.pumpExitCooldownHours  ?? 1,   // cooldown after "pumped far above range" close — avoid buying the top
+    dumpExitCooldownHours:  u.dumpExitCooldownHours  ?? 2,   // cooldown after "dumped far below range" close — avoid buying the falling knife again
+    severeLossCooldownMultiplier: u.severeLossCooldownMultiplier ?? 3, // multiplier applied to dumpExitCooldownHours for severe losses
+    severeLossThresholdPct: u.severeLossThresholdPct ?? -30, // abs(pnl_pct) at/beyond this counts as a severe loss
+    severeLossVolatilityThreshold: u.severeLossVolatilityThreshold ?? 8, // volatility_at_deploy at/beyond this counts as severe
+    postCloseCooldownMinutes: u.postCloseCooldownMinutes ?? 20, // minimum base-mint cooldown after ANY close, regardless of outcome
     repeatDeployCooldownEnabled: u.repeatDeployCooldownEnabled ?? true,
     repeatDeployCooldownTriggerCount: u.repeatDeployCooldownTriggerCount ?? 3,
     repeatDeployCooldownHours: u.repeatDeployCooldownHours ?? 12,
@@ -218,6 +224,10 @@ export const config = {
     pnlSanityMaxDiffPct:   u.pnlSanityMaxDiffPct   ?? 5,    // max allowed diff between reported and derived pnl % before ignoring a tick
     // SOL mode — positions, PnL, and balances reported in SOL instead of USD
     solMode:               u.solMode               ?? false,
+    // Profit skim — convert a share of new realized profit (above a floor) to USDC after each close
+    profitSkimEnabled:     u.profitSkimEnabled     ?? true,
+    profitSkimPct:         u.profitSkimPct         ?? 0.10,  // fraction of NEW profit (above threshold/watermark) to skim
+    profitSkimThresholdUsd: u.profitSkimThresholdUsd ?? 5,   // no skimming until Account PnL exceeds this
   },
 
   // ─── Strategy Mapping ───────────────────
@@ -343,24 +353,31 @@ export const config = {
 
 /**
  * Compute the optimal deploy amount for a given wallet balance.
- * Scales position size with wallet growth (compounding).
+ * Scales position size with TOTAL account equity (liquid wallet + value still
+ * locked in open positions), not just liquid balance — so concurrent positions
+ * opened back-to-back size equally, and sizing only grows/shrinks with real
+ * account performance instead of swinging on unrelated opens/closes shuffling
+ * capital between "liquid" and "locked".
  *
- * Formula: clamp(deployable × positionSizePct, floor=deployAmountSol, ceil=maxDeployAmount)
+ * Formula: clamp((totalEquity - gasReserve) × positionSizePct, floor=deployAmountSol, ceil=maxDeployAmount),
+ * then capped at what's actually liquid right now (can't deploy money still locked elsewhere).
  *
- * Examples (defaults: gasReserve=0.2, positionSizePct=0.35, floor=0.5):
- *   0.8 SOL wallet → 0.6 SOL deploy  (floor)
- *   2.0 SOL wallet → 0.63 SOL deploy
- *   3.0 SOL wallet → 0.98 SOL deploy
- *   4.0 SOL wallet → 1.33 SOL deploy
+ * Examples (defaults: gasReserve=0.2, positionSizePct=0.35, floor=0.5, all-liquid):
+ *   0.8 SOL equity → 0.6 SOL deploy  (floor)
+ *   2.0 SOL equity → 0.63 SOL deploy
+ *   3.0 SOL equity → 0.98 SOL deploy
+ *   4.0 SOL equity → 1.33 SOL deploy
  */
-export function computeDeployAmount(walletSol) {
+export function computeDeployAmount(walletSol, openPositionsSol = 0) {
   const reserve  = config.management.gasReserve      ?? 0.2;
   const pct      = config.management.positionSizePct ?? 0.35;
   const floor    = config.management.deployAmountSol;
   const ceil     = config.risk.maxDeployAmount;
-  const deployable = Math.max(0, walletSol - reserve);
-  const dynamic    = deployable * pct;
-  const result     = Math.min(ceil, Math.max(floor, dynamic));
+  const totalEquity = walletSol + openPositionsSol;
+  const dynamic      = (totalEquity - reserve) * pct;
+  const target       = Math.min(ceil, Math.max(floor, dynamic));
+  const deployable   = Math.max(0, walletSol - reserve);
+  const result       = Math.min(target, deployable);
   return parseFloat(result.toFixed(2));
 }
 

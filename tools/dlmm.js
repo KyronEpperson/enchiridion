@@ -25,7 +25,7 @@ import {
 } from "../state.js";
 import { recordPerformance } from "../lessons.js";
 import { isBaseMintOnCooldown, isPoolOnCooldown } from "../pool-memory.js";
-import { normalizeMint } from "./wallet.js";
+import { normalizeMint, getWalletBalances, openPositionsValueSol } from "./wallet.js";
 import { appendDecision } from "../decision-log.js";
 import { agentEnchiridionJson, getAgentIdForRequests, getAgentEnchiridionHeaders } from "./agent-enchiridion.js";
 import { getAndClearStagedSignals } from "../signal-tracker.js";
@@ -472,6 +472,8 @@ export async function deployPosition({
   entry_tvl,
   entry_volume,
   entry_holders,
+  entry_token_created_at,
+  entry_token_age_hours,
 }) {
   pool_address = normalizeMint(pool_address);
   const activeStrategy = strategy || config.strategy.strategy;
@@ -535,7 +537,10 @@ export async function deployPosition({
   // If no explicit SOL amount is provided, fall back to the configured dynamic deploy size.
   const fallbackAmountY =
     amount_y == null && amount_sol == null
-      ? computeDeployAmount((await getWalletBalances()).sol)
+      ? await (async () => {
+          const [wallet, positions] = await Promise.all([getWalletBalances(), getMyPositions({ force: true }).catch(() => null)]);
+          return computeDeployAmount(wallet.sol, openPositionsValueSol(positions, wallet.sol_price));
+        })()
       : 0;
   const finalAmountY = Number(amount_y ?? amount_sol ?? fallbackAmountY);
   const finalAmountX = Number(amount_x ?? 0);
@@ -712,6 +717,8 @@ export async function deployPosition({
           entry_tvl,
           entry_volume,
           entry_holders,
+          entry_token_created_at,
+          entry_token_age_hours,
         });
       }
 
@@ -854,6 +861,8 @@ export async function deployPosition({
       entry_tvl,
       entry_volume,
       entry_holders,
+      entry_token_created_at,
+      entry_token_age_hours,
     });
 
     appendDecision({
@@ -1532,7 +1541,7 @@ export async function closePosition({ position_address, reason }) {
           positionId: position_address,
           owner: wallet.publicKey.toString(),
           bps: 10000,
-          slippageBps: 5000,
+          slippageBps: 500,
           output: closeOutput,
           provider: "OKX",
           type: "meteora",
@@ -1691,6 +1700,8 @@ export async function closePosition({ position_address, reason }) {
           entry_tvl: tracked.entry_tvl ?? null,
           entry_volume: tracked.entry_volume ?? null,
           entry_holders: tracked.entry_holders ?? null,
+          entry_token_created_at: tracked.entry_token_created_at ?? null,
+          entry_token_age_hours: tracked.entry_token_age_hours ?? null,
           ...exitMarket,
         });
 
@@ -1996,6 +2007,8 @@ export async function closePosition({ position_address, reason }) {
         entry_tvl: tracked.entry_tvl ?? null,
         entry_volume: tracked.entry_volume ?? null,
         entry_holders: tracked.entry_holders ?? null,
+        entry_token_created_at: tracked.entry_token_created_at ?? null,
+        entry_token_age_hours: tracked.entry_token_age_hours ?? null,
         ...exitMarket,
       });
 

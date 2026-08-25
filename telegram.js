@@ -2,6 +2,7 @@ import fs from "fs";
 import { log } from "./logger.js";
 import { writeJsonAtomic } from "./atomic-json.js";
 import { repoPath } from "./repo-root.js";
+import { getSessionBaseline } from "./state.js";
 
 const USER_CONFIG_PATH = repoPath("user-config.json");
 
@@ -511,15 +512,15 @@ export async function notifyClose({ pair, pnlUsd, pnlPct, feesUsd, minutesHeld, 
     ? `💰 Today: ${dailyCloses > 0 ? `+$${(winsPnl ?? 0).toFixed(2)} / -$${Math.abs(lossesPnl ?? 0).toFixed(2)}` : "$0.00"}`
     : `💰 Today: $0.00`;
 
-  const STARTING_SOL = 5.18;
+  const baseline = getSessionBaseline();
   const walletTotalUsd = balances?.total_usd ?? null;
   const solPrice       = balances?.sol_price ?? null;
   const openPositionsUsd = balances?._openPositionsUsd ?? 0;
 
   let accountPnlLine = "";
-  if (solPrice && walletTotalUsd != null) {
+  if (baseline && solPrice && walletTotalUsd != null) {
     const totalUsd      = walletTotalUsd + openPositionsUsd;
-    const startingUsd   = STARTING_SOL * solPrice;
+    const startingUsd   = baseline.amount_sol * solPrice;
     const accountPnlUsd = totalUsd - startingUsd;
     const accountPnlPct = (accountPnlUsd / startingUsd) * 100;
     const accountSign   = accountPnlUsd >= 0 ? "+" : "";
@@ -562,7 +563,7 @@ export async function notifyPositionUpdate(positions, balances, todayPnl) {
     totalFees += p.unclaimed_fees_usd ?? 0;
     totalPnlUsd += p.pnl_usd ?? 0;
   }
-  const STARTING_SOL = 5.18;
+  const baseline = getSessionBaseline();
   const totalPnlSign = totalPnlUsd >= 0 ? "+" : "";
   const walletSol = balances?.sol ?? null;
   const walletSolUsd = balances?.sol_usd ?? null;
@@ -571,8 +572,8 @@ export async function notifyPositionUpdate(positions, balances, todayPnl) {
   const realizedSign = (todayPnl?.pnl_usd ?? 0) >= 0 ? "+" : "";
 
   let accountPnlLine = "";
-  if (solPrice && walletTotalUsd != null) {
-    const startingUsd = STARTING_SOL * solPrice;
+  if (baseline && solPrice && walletTotalUsd != null) {
+    const startingUsd = baseline.amount_sol * solPrice;
     const currentTotalUsd = walletTotalUsd + totalValue;
     const accountPnlUsd = currentTotalUsd - startingUsd;
     const accountPnlPct = (accountPnlUsd / startingUsd) * 100;

@@ -6,7 +6,7 @@ import { fileURLToPath } from "url";
 import { agentLoop } from "./agent.js";
 import { log } from "./logger.js";
 import { getMyPositions, closePosition, getActiveBin } from "./tools/dlmm.js";
-import { getWalletBalances } from "./tools/wallet.js";
+import { getWalletBalances, openPositionsValueSol } from "./tools/wallet.js";
 import { getTopCandidates, degenScore } from "./tools/screening.js";
 import { config, reloadScreeningThresholds, computeDeployAmount, savePoolWhitelist } from "./config.js";
 import { evolveThresholds, getPerformanceSummary } from "./lessons.js";
@@ -27,7 +27,7 @@ import {
 } from "./telegram.js";
 import { generateBriefing } from "./briefing.js";
 import { runDailyUpstreamCheck, checkUpstream, formatDigest } from "./upstream-watch.js";
-import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, getTrackedPositions, setPositionInstruction, updatePnlAndCheckExits, confirmPeak, registerExitSignal, getTodayPnl } from "./state.js";
+import { getLastBriefingDate, setLastBriefingDate, getTrackedPosition, getTrackedPositions, setPositionInstruction, updatePnlAndCheckExits, confirmPeak, registerExitSignal, getTodayPnl, getSessionBaseline } from "./state.js";
 import { getActiveStrategy } from "./strategy-library.js";
 import { recordPositionSnapshot, recallForPool, addPoolNote } from "./pool-memory.js";
 import { checkSmartWalletsOnPool } from "./smart-wallets.js";
@@ -419,10 +419,11 @@ export async function runScreeningCycle({ silent = false } = {}) {
   timers.screeningLastRun = Date.now();
   log("cron", `Starting screening cycle [model: ${config.llm.screeningModel}]`);
   try {
-    // Reuse pre-fetched balance — no extra RPC call needed
+    // Reuse pre-fetched balance/positions — no extra RPC calls needed
     const currentBalance = preBalance;
-    const deployAmount = computeDeployAmount(currentBalance.sol);
-    log("cron", `Computed deploy amount: ${deployAmount} SOL (wallet: ${currentBalance.sol} SOL)`);
+    const openSol = openPositionsValueSol(prePositions, currentBalance.sol_price);
+    const deployAmount = computeDeployAmount(currentBalance.sol, openSol);
+    log("cron", `Computed deploy amount: ${deployAmount} SOL (wallet: ${currentBalance.sol} SOL, open positions: ${openSol.toFixed(3)} SOL)`);
 
     // Load active strategy
     const activeStrategy = getActiveStrategy();
@@ -1058,16 +1059,36 @@ function describeLatestCandidates(limit = 5) {
 }
 
 function formatWalletStatus(wallet, positions) {
-  const deployAmount = computeDeployAmount(wallet.sol);
+  const openSol = openPositionsValueSol(positions, wallet.sol_price);
+  const deployAmount = computeDeployAmount(wallet.sol, openSol);
   const hive = isHiveMindEnabled() ? "on" : "off";
-  return [
+  const lines = [
     `Wallet: ${wallet.sol} SOL ($${wallet.sol_usd})`,
     `SOL price: $${wallet.sol_price}`,
     `Open positions: ${positions.total_positions}/${config.risk.maxPositions}`,
     `Next deploy amount: ${deployAmount} SOL`,
     `Dry run: ${process.env.DRY_RUN === "true" ? "yes" : "no"}`,
     `HiveMind: ${hive}`,
-  ].join("\n");
+  ];
+
+  const baseline = getSessionBaseline();
+  if (baseline && wallet.sol_price) {
+    const openPositionsUsd = (positions.positions || []).reduce((sum, p) => sum + (p.total_value_usd ?? 0), 0);
+    const totalNowUsd = wallet.sol_usd + openPositionsUsd;
+    const totalNowSol = wallet.sol + (openPositionsUsd / wallet.sol_price);
+    const sessionPnlSol = totalNowSol - baseline.amount_sol;
+    const sessionPnlUsd = sessionPnlSol * wallet.sol_price;
+    const sessionPnlPct = (sessionPnlSol / baseline.amount_sol) * 100;
+    const sign = sessionPnlSol >= 0 ? "+" : "";
+    lines.push(
+      ``,
+      `Session (since ${baseline.funded_at.slice(0, 10)} deposit of ${baseline.amount_sol} SOL):`,
+      `  Total now: ${totalNowSol.toFixed(4)} SOL ($${totalNowUsd.toFixed(2)})`,
+      `  PnL: ${sign}${sessionPnlSol.toFixed(4)} SOL (${sign}$${sessionPnlUsd.toFixed(2)}, ${sign}${sessionPnlPct.toFixed(1)}%)`,
+    );
+  }
+
+  return lines.join("\n");
 }
 
 function formatConfigSnapshot() {
@@ -1423,7 +1444,8 @@ async function deployLatestCandidate(index) {
       throw new Error(`NO DEPLOY: only cached candidate ${candidate.name} is not worth deploying — ${skipReason}`);
     }
   }
-  const deployAmount = computeDeployAmount((await getWalletBalances()).sol);
+  const [wallet, positions] = await Promise.all([getWalletBalances(), getMyPositions({ force: true }).catch(() => null)]);
+  const deployAmount = computeDeployAmount(wallet.sol, openPositionsValueSol(positions, wallet.sol_price));
   const binsBelow = computeBinsBelow(candidate.volatility);
   const result = await executeTool("deploy_position", {
     pool_address: candidate.pool,
@@ -1697,7 +1719,8 @@ async function telegramHandler(msg) {
       const wl = config.screening.poolWhitelist ?? [];
       if (!wl.includes(poolAddress)) savePoolWhitelist([...wl, poolAddress]);
       await sendMessage(`Whitelisted ${poolAddress.slice(0, 12)}... Deploying now...`);
-      const deployAmount = computeDeployAmount((await getWalletBalances()).sol);
+      const [wdWallet, wdPositions] = await Promise.all([getWalletBalances(), getMyPositions({ force: true }).catch(() => null)]);
+      const deployAmount = computeDeployAmount(wdWallet.sol, openPositionsValueSol(wdPositions, wdWallet.sol_price));
       const result = await executeTool("deploy_position", {
         pool_address: poolAddress,
         amount_y: deployAmount,

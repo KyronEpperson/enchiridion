@@ -96,7 +96,7 @@ Sets defined in `agent.js:6-7`. If you add a tool, also add it to the relevant s
 | screeningIntervalMin | schedule | 30 |
 | managementModel / screeningModel / generalModel | llm | openrouter/healer-alpha |
 
-**`computeDeployAmount(walletSol)`** — scales position size with wallet balance (compounding). Formula: `clamp(deployable × positionSizePct, floor=deployAmountSol, ceil=maxDeployAmount)`.
+**`computeDeployAmount(walletSol, openPositionsSol = 0)`** — scales position size with total account equity (liquid + value locked in open positions), so concurrent positions size equally and sizing only moves with real account growth, not opens/closes shuffling capital between liquid/locked. Formula: `clamp((totalEquity - gasReserve) × positionSizePct, floor=deployAmountSol, ceil=maxDeployAmount)`, capped at what's currently liquid (`walletSol - gasReserve`). `openPositionsValueSol(positions, solPrice)` in `tools/wallet.js` computes the open-position SOL value from `getMyPositions()` output.
 
 ---
 
